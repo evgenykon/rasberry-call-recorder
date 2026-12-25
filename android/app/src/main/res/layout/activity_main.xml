@@ -4,17 +4,26 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:padding="16dp"
-    android:background="#FF111111">
+    android:background="#FF0E0E10">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/app_name"
         android:textColor="#FFFFFFFF"
-        android:textSize="22sp"
+        android:textSize="20sp"
+        android:letterSpacing="0.12"
         android:textStyle="bold" />
 
-    <!-- адрес Pi: показывается только пока адрес не задан (тап по строке сервера — показать/скрыть) -->
+    <TextView
+        android:id="@+id/statusText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/status_connecting"
+        android:textColor="#FF8B8B90"
+        android:textSize="12sp" />
+
     <LinearLayout
         android:id="@+id/urlRow"
         android:layout_width="match_parent"
@@ -25,38 +34,36 @@
         <EditText
             android:id="@+id/urlEdit"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_weight="1"
+            android:background="@drawable/field_bg"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
             android:hint="@string/hint_url"
             android:inputType="textUri"
             android:importantForAutofill="no"
             android:textColor="#FFFFFFFF"
-            android:textColorHint="#FF666666" />
+            android:textColorHint="#FF5A5A60"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/saveBtn"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/save" />
+            android:layout_height="48dp"
+            android:layout_marginLeft="8dp"
+            android:background="@drawable/pill_bg"
+            android:text="@string/save"
+            android:textColor="#FFB6FF1A" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/statusText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:text="@string/status_connecting"
-        android:textColor="#FF9E9E9E"
-        android:textSize="13sp" />
 
     <TextView
         android:id="@+id/btText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="8dp"
         android:text="@string/bt_checking"
-        android:textColor="#FF9E9E9E"
-        android:textSize="13sp" />
+        android:textColor="#FF8B8B90"
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/diskText"
@@ -64,10 +71,9 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:text="@string/disk_checking"
-        android:textColor="#FF9E9E9E"
-        android:textSize="13sp" />
+        android:textColor="#FF8B8B90"
+        android:textSize="12sp" />
 
-    <!-- главный индикатор: ожидание звонка / идёт запись / нет связи -->
     <TextView
         android:id="@+id/bigState"
         android:layout_width="match_parent"
@@ -75,39 +81,89 @@
         android:layout_marginTop="12dp"
         android:background="@drawable/state_bg"
         android:gravity="center"
-        android:padding="18dp"
+        android:padding="20dp"
         android:lineSpacingExtra="4dp"
         android:text="@string/wait_call"
-        android:textColor="#FFE0E0E0"
-        android:textSize="20sp"
+        android:textColor="#FFB6FF1A"
+        android:textSize="21sp"
         android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="@string/meter_far"
+        android:textColor="#FF8B8B90"
+        android:textSize="11sp"
+        android:letterSpacing="0.1" />
+
+    <ProgressBar
+        android:id="@+id/farMeter"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="10dp"
+        android:layout_marginTop="4dp"
+        android:max="100"
+        android:progress="0"
+        android:progressTint="#FFB6FF1A"
+        android:progressBackgroundTint="#FF232327" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/meter_near"
+        android:textColor="#FF8B8B90"
+        android:textSize="11sp"
+        android:letterSpacing="0.1" />
+
+    <ProgressBar
+        android:id="@+id/nearMeter"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="10dp"
+        android:layout_marginTop="4dp"
+        android:max="100"
+        android:progress="0"
+        android:progressTint="#FFB6FF1A"
+        android:progressBackgroundTint="#FF232327" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:layout_marginTop="4dp">
+        android:layout_marginTop="12dp">
 
         <Button
             android:id="@+id/refreshBtn"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:layout_weight="1"
-            android:text="@string/refresh" />
+            android:layout_marginRight="6dp"
+            android:background="@drawable/pill_bg"
+            android:text="@string/refresh"
+            android:textColor="#FFB6FF1A" />
 
         <Button
             android:id="@+id/btBtn"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:layout_weight="1"
-            android:text="@string/bt_button" />
+            android:layout_marginRight="6dp"
+            android:background="@drawable/pill_bg"
+            android:text="@string/bt_button"
+            android:textColor="#FFB6FF1A"
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/logsBtn"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:layout_weight="1"
-            android:text="@string/logs" />
+            android:background="@drawable/pill_bg"
+            android:text="@string/logs"
+            android:textColor="#FFB6FF1A"
+            android:textSize="13sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -119,74 +175,91 @@
         <EditText
             android:id="@+id/numberEdit"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_weight="1"
+            android:background="@drawable/field_bg"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
             android:hint="@string/hint_number"
             android:inputType="phone"
             android:importantForAutofill="no"
             android:textColor="#FFFFFFFF"
-            android:textColorHint="#FF666666" />
+            android:textColorHint="#FF5A5A60"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/callBtn"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/call" />
+            android:layout_height="48dp"
+            android:layout_marginLeft="8dp"
+            android:background="@drawable/pill_bg"
+            android:text="@string/call"
+            android:textColor="#FFB6FF1A" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/farVolLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="12dp"
         android:text="@string/vol_far"
-        android:textColor="#FFCCCCCC"
-        android:textSize="13sp" />
+        android:textColor="#FFCFCFD3"
+        android:textSize="12sp" />
 
     <SeekBar
         android:id="@+id/farVol"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:max="200"
-        android:progress="100" />
+        android:progress="100"
+        android:progressTint="#FFB6FF1A"
+        android:progressBackgroundTint="#FF232327"
+        android:thumbTint="#FFB6FF1A" />
 
     <TextView
         android:id="@+id/nearVolLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/vol_near"
-        android:textColor="#FFCCCCCC"
-        android:textSize="13sp" />
+        android:textColor="#FFCFCFD3"
+        android:textSize="12sp" />
 
     <SeekBar
         android:id="@+id/nearVol"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:max="200"
-        android:progress="100" />
+        android:progress="100"
+        android:progressTint="#FFB6FF1A"
+        android:progressBackgroundTint="#FF232327"
+        android:thumbTint="#FFB6FF1A" />
 
     <CheckBox
         android:id="@+id/filtersChk"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/filters_on"
-        android:textColor="#FFDDDDDD" />
+        android:textColor="#FFCFCFD3"
+        android:textSize="12sp"
+        android:buttonTint="#FFB6FF1A" />
 
     <CheckBox
         android:id="@+id/autoRec"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
         android:text="@string/auto_record"
-        android:textColor="#FFDDDDDD" />
+        android:textColor="#FFCFCFD3"
+        android:textSize="12sp"
+        android:buttonTint="#FFB6FF1A" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:text="@string/recordings"
-        android:textColor="#FFBBBBBB"
-        android:textSize="13sp" />
+        android:textColor="#FF8B8B90"
+        android:textSize="11sp"
+        android:letterSpacing="0.1" />
 
     <ListView
         android:id="@+id/list"

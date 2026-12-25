@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
     private CheckBox filtersChk;
     private TextView diskText;
     private android.view.View urlRow;
+    private android.widget.ProgressBar farMeter, nearMeter;
     private CheckBox autoRec;
     private ListView list;
 
@@ -92,6 +93,8 @@ public class MainActivity extends Activity {
         filtersChk = findViewById(R.id.filtersChk);
         diskText = findViewById(R.id.diskText);
         urlRow = findViewById(R.id.urlRow);
+        farMeter = findViewById(R.id.farMeter);
+        nearMeter = findViewById(R.id.nearMeter);
         setupAudioUi();
         autoRec = findViewById(R.id.autoRec);
         list = findViewById(R.id.list);
@@ -146,6 +149,18 @@ public class MainActivity extends Activity {
         refresh();
         loadList();
         pollLoop();
+        levelsLoop();
+    }
+
+    private void levelsLoop() {
+        if (!resumed) return;
+        call("/levels", "GET", (o, err) -> {
+            if (o != null) {
+                farMeter.setProgress((int) Math.round(Math.min(1.0, o.optDouble("far", 0)) * 100));
+                nearMeter.setProgress((int) Math.round(Math.min(1.0, o.optDouble("near", 0)) * 100));
+            }
+        });
+        ui.postDelayed(this::levelsLoop, 400);
     }
 
     @Override
@@ -276,7 +291,7 @@ public class MainActivity extends Activity {
             bigState.setTextColor(0xFFFF5252);
         } else if (autoRec.isChecked()) {
             bigState.setText(R.string.wait_call);
-            bigState.setTextColor(0xFF69F0AE);
+            bigState.setTextColor(0xFFB6FF1A);
         } else {
             bigState.setText(R.string.idle_auto_off);
             bigState.setTextColor(0xFF9E9E9E);

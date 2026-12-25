@@ -19,6 +19,8 @@
     <string name="recording_now">● ИДЁТ ЗАПИСЬ</string>
     <string name="vol_far">Громкость собеседника в наушниках: 100%%</string>
     <string name="vol_near">Усиление микрофона (в звонок и в запись): 100%%</string>
+    <string name="meter_far">СОБЕСЕДНИК</string>
+    <string name="meter_near">ТЫ</string>
     <string name="filters_on">Фильтры: шумоподавление, срез низа, выравнивание громкости</string>
     <string name="disk_checking">Свободно: …</string>
     <string name="disk_free">Свободно %1$s · хватит на ~%2$.0f ч записи (стерео 48 кГц)</string>

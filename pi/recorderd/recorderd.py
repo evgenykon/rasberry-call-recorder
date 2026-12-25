@@ -19,6 +19,7 @@ import subprocess
 import threading
 import time
 import shutil
+import struct
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse, unquote
@@ -346,6 +347,40 @@ def stop_recording() -> dict:
             return {"ok": False, "error": r.stderr.strip() or "ffmpeg failed"}
         return {"ok": True, "file": name, "duration": wav_duration(out),
                 "drift": drift, "url": "/recordings/" + name}
+
+
+def levels() -> dict:
+    """Пиковые уровни каналов (0..1) для индикаторов в приложении.
+    Считаются по хвосту текущих сегментов записи — никакого трафика через Bluetooth."""
+    out: dict = {"far": 0.0, "near": 0.0, "recording": bool(STATE["recording"])}
+    if not STATE["recording"]:
+        return out
+    with L:
+        recs = STATE["recs"]
+        gains = {"far": float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far", 1.0)),
+                 "near": float(CFG["NEAR_GAIN"]) * float(SETTINGS.get("near", 1.0))}
+        for kind in ("far", "near"):
+            files = recs.get(kind) or []
+            if not files:
+                continue
+            path = files[-1]
+            try:
+                sz = os.path.getsize(path)
+                if sz <= 44:
+                    continue
+                n = min(sz - 44, 19200)          # ~0.2 c при 48 кГц mono s16
+                with open(path, "rb") as fh:
+                    fh.seek(sz - n)
+                    data = fh.read(n)
+                cnt = len(data) // 2
+                if cnt <= 0:
+                    continue
+                samples = struct.unpack("<%dh" % cnt, data[:cnt * 2])
+                peak = max(abs(v) for v in samples) / 32768.0
+                out[kind] = round(min(1.0, peak * gains[kind]), 3)
+            except Exception:  # noqa: BLE001 — файл может исчезнуть в момент чтения
+                pass
+    return out
 
 
 def disk_info() -> dict:
@@ -696,6 +731,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(bt_status())
         if p == "/audio":
             return self._json(audio_status())
+        if p == "/levels":
+            return self._json(levels())
         if p == "/log":
             try:
                 n = int(parse_qs(u.query).get("lines", ["150"])[0])
