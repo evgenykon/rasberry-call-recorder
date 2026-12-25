@@ -236,6 +236,18 @@ def status() -> dict:
         }
 
 
+def logs_tail(lines: int = 150) -> str:
+    """Последние строки журнала сервисов Pi для страницы/приложения."""
+    try:
+        r = subprocess.run(
+            ["journalctl", "-n", str(lines), "--no-pager", "-o", "short-iso",
+             "-u", "recorderd", "-u", "bt-bridge", "-u", "bt-agent", "-u", "bluetooth"],
+            capture_output=True, text=True, timeout=8)
+        return r.stdout or r.stderr or ""
+    except Exception as e:  # noqa: BLE001
+        return "log error: " + str(e)
+
+
 def list_recordings() -> list[dict]:
     out = []
     for fn in sorted(os.listdir(CFG["RECORDS_DIR"]), reverse=True):
@@ -479,6 +491,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(status())
         if p == "/bt/status":
             return self._json(bt_status())
+        if p == "/log":
+            try:
+                n = int(parse_qs(u.query).get("lines", ["150"])[0])
+            except ValueError:
+                n = 150
+            return self._send(200, logs_tail(max(10, min(n, 2000))).encode("utf-8", "replace"),
+                              "text/plain; charset=utf-8")
         if p == "/recordings":
             return self._json(list_recordings())
         if p.startswith("/recordings/"):

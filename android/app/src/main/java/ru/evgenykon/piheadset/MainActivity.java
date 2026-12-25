@@ -50,8 +50,9 @@ public class MainActivity extends Activity {
 
     private EditText urlEdit, numberEdit;
     private TextView statusText;
-    private Button recBtn;
     private TextView btText;
+    private TextView bigState;
+    private Button refreshBtn, logsBtn;
     private CheckBox autoRec;
     private ListView list;
 
@@ -75,8 +76,10 @@ public class MainActivity extends Activity {
         urlEdit = findViewById(R.id.urlEdit);
         numberEdit = findViewById(R.id.numberEdit);
         statusText = findViewById(R.id.statusText);
-        recBtn = findViewById(R.id.recBtn);
         btText = findViewById(R.id.btText);
+        bigState = findViewById(R.id.bigState);
+        refreshBtn = findViewById(R.id.refreshBtn);
+        logsBtn = findViewById(R.id.logsBtn);
         autoRec = findViewById(R.id.autoRec);
         list = findViewById(R.id.list);
 
@@ -84,11 +87,20 @@ public class MainActivity extends Activity {
         list.setAdapter(adapter);
 
         urlEdit.setText(prefs.getString("url", ""));
-        autoRec.setChecked(prefs.getBoolean("auto", false));
+        autoRec.setChecked(prefs.getBoolean("auto", true));  // автозапись по умолчанию включена
+        // адрес сохраняется на лету, даже если не нажимать OK
+        urlEdit.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                prefs.edit().putString("url", base()).apply();
+            }
+        });
 
         findViewById(R.id.saveBtn).setOnClickListener(v -> saveUrl());
         findViewById(R.id.btBtn).setOnClickListener(v -> showBtDialog());
-        recBtn.setOnClickListener(v -> toggleRecord());
+        refreshBtn.setOnClickListener(v -> { refresh(); refreshBt(); loadList(); });
+        logsBtn.setOnClickListener(v -> showLogs());
         findViewById(R.id.callBtn).setOnClickListener(v -> dial());
         autoRec.setOnCheckedChangeListener((b, checked) -> {
             prefs.edit().putBoolean("auto", checked).apply();
@@ -122,6 +134,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        prefs.edit().putString("url", base()).apply();
         resumed = false;
         ui.removeCallbacksAndMessages(null);
     }
@@ -215,45 +228,83 @@ public class MainActivity extends Activity {
         call("/status", "GET", (o, err) -> {
             if (err != null) {
                 statusText.setText("нет связи с Pi: " + err);
+                bigState.setText(R.string.no_link);
+                bigState.setTextColor(0xFF9E9E9E);
                 return;
             }
             recording = o.optBoolean("recording", false);
             boolean attached = o.optBoolean("gadget_attached", false);
             double dur = o.optDouble("duration", 0);
             String e = o.optString("error", "");
-            String s = (recording ? "● ЗАПИСЬ " + fmt(dur) : "не пишет")
-                    + " · телефон " + (attached ? "подключён" : "не подключён")
-                    + " · " + base();
+            String s = "сервер " + base() + (attached ? " · usb-гаджет подключён" : "");
             if (e != null && !e.isEmpty() && !"null".equals(e)) s += "\nошибка: " + e;
             statusText.setText(s);
-            updateRecButton();
+            renderState(dur, o.optString("file", ""));
         });
     }
 
-    private void updateRecButton() {
+    /** Главный индикатор: идёт запись / ожидание звонка / автозапись выключена. */
+    private void renderState(double dur, String file) {
         if (recording) {
-            recBtn.setText(R.string.stop);
-            recBtn.setBackgroundColor(0xFF37474F);
+            String t = getString(R.string.recording_now) + " " + fmt(dur);
+            if (file != null && !file.isEmpty() && !"null".equals(file)) t += "\n→ " + file;
+            bigState.setText(t);
+            bigState.setTextColor(0xFFFF5252);
+        } else if (autoRec.isChecked()) {
+            bigState.setText(R.string.wait_call);
+            bigState.setTextColor(0xFF69F0AE);
         } else {
-            recBtn.setText(R.string.record);
-            recBtn.setBackgroundColor(0xFFC62828);
+            bigState.setText(R.string.idle_auto_off);
+            bigState.setTextColor(0xFF9E9E9E);
         }
     }
 
-    private void toggleRecord() {
-        if (base().isEmpty()) {
-            statusText.setText("сначала укажите адрес Pi");
-            return;
-        }
-        String path = recording ? "/record/stop" : "/record/start";
-        call(path, "POST", (o, err) -> {
-            if (err != null) {
-                statusText.setText("ошибка: " + err);
-            } else if (o != null && !o.optBoolean("ok", false)) {
-                statusText.setText("ошибка: " + o.optString("error", "?"));
+    // ------------------------------------------------------------------ logs
+
+    interface TextCallback { void done(String text, String err); }
+
+    private void getText(String path, TextCallback cb) {
+        final String b = base();
+        if (b.isEmpty()) { cb.done(null, getString(R.string.hint_url)); return; }
+        io.execute(() -> {
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) new java.net.URL(b + path).openConnection();
+                c.setConnectTimeout(3000);
+                c.setReadTimeout(10000);
+                int code = c.getResponseCode();
+                InputStream is = code < 400 ? c.getInputStream() : c.getErrorStream();
+                String body = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
+                String err = code < 400 ? null : ("HTTP " + code);
+                ui.post(() -> cb.done(body, err));
+            } catch (Exception ex) {
+                String msg = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+                ui.post(() -> cb.done(null, msg));
+            } finally {
+                if (c != null) c.disconnect();
             }
-            refresh();
-            if (recording) loadList();
+        });
+    }
+
+    private void showLogs() {
+        getText("/log?lines=150", (text, err) -> {
+            if (text == null && err != null) {
+                statusText.setText("логи: " + err);
+                return;
+            }
+            TextView tv = new TextView(this);
+            tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+            tv.setTextSize(11);
+            tv.setText(text == null ? "" : text);
+            tv.setTextIsSelectable(true);
+            tv.setPadding(24, 16, 24, 16);
+            android.widget.ScrollView sv = new android.widget.ScrollView(this);
+            sv.addView(tv);
+            new AlertDialog.Builder(this)
+                    .setTitle("Логи Pi")
+                    .setView(sv)
+                    .setPositiveButton("Закрыть", null)
+                    .show();
         });
     }
 
@@ -439,6 +490,8 @@ public class MainActivity extends Activity {
     private void autoStart() {
         if (recording || autoBusy) return;
         autoBusy = true;
+        bigState.setText("Звонок — запускаю запись…");
+        bigState.setTextColor(0xFFFF5252);
         call("/record/start", "POST", (o, err) -> {
             autoBusy = false;
             refresh();

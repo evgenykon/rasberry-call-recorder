@@ -46,38 +46,57 @@
         android:layout_marginTop="10dp"
         android:text="@string/status_connecting"
         android:textColor="#FF9E9E9E"
-        android:textSize="14sp" />
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/btText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/bt_checking"
+        android:textColor="#FF9E9E9E"
+        android:textSize="13sp" />
+
+    <!-- главный индикатор: ожидание звонка / идёт запись / нет связи -->
+    <TextView
+        android:id="@+id/bigState"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:padding="14dp"
+        android:text="@string/wait_call"
+        android:textColor="#FFE0E0E0"
+        android:textSize="20sp"
+        android:textStyle="bold" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:layout_marginTop="6dp"
-        android:gravity="center_vertical">
+        android:layout_marginTop="4dp">
 
-        <TextView
-            android:id="@+id/btText"
+        <Button
+            android:id="@+id/refreshBtn"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/bt_checking"
-            android:textColor="#FF9E9E9E"
-            android:textSize="14sp" />
+            android:text="@string/refresh" />
 
         <Button
             android:id="@+id/btBtn"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:text="@string/bt_button" />
-    </LinearLayout>
 
-    <Button
-        android:id="@+id/recBtn"
-        android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:layout_marginTop="8dp"
-        android:text="@string/record"
-        android:textSize="18sp" />
+        <Button
+            android:id="@+id/logsBtn"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/logs" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -117,7 +136,7 @@
         android:layout_marginTop="8dp"
         android:text="@string/recordings"
         android:textColor="#FFBBBBBB"
-        android:textSize="14sp" />
+        android:textSize="13sp" />
 
     <ListView
         android:id="@+id/list"
