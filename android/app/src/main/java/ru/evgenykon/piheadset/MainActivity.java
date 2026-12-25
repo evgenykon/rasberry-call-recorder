@@ -68,6 +68,10 @@ public class MainActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
     private boolean recording;
+    private boolean btPowered = true;
+    private boolean phoneConnected;
+    private double lastDur;
+    private String lastFile = "";
     private boolean autoBusy;
     private boolean resumed;
     private SharedPreferences prefs;
@@ -284,11 +288,19 @@ public class MainActivity extends Activity {
 
     /** Главный индикатор: идёт запись / ожидание звонка / автозапись выключена. */
     private void renderState(double dur, String file) {
+        lastDur = dur;
+        lastFile = file == null ? "" : file;
         if (recording) {
             String t = getString(R.string.recording_now) + " " + fmt(dur);
             if (file != null && !file.isEmpty() && !"null".equals(file)) t += "\n→ " + file;
             bigState.setText(t);
             bigState.setTextColor(0xFFFF5252);
+        } else if (!btPowered) {
+            bigState.setText(R.string.bt_off);
+            bigState.setTextColor(0xFF8B8B90);
+        } else if (autoRec.isChecked() && !phoneConnected) {
+            bigState.setText(R.string.wait_no_phone);
+            bigState.setTextColor(0xFFFFC107);
         } else if (autoRec.isChecked()) {
             bigState.setText(R.string.wait_call);
             bigState.setTextColor(0xFFB6FF1A);
@@ -481,10 +493,14 @@ public class MainActivity extends Activity {
             }
             JSONObject ph = o.optJSONObject("phone");
             JSONObject hs = o.optJSONObject("headset");
-            String s = "Тел: " + btName(ph) + (ph != null && ph.optBoolean("connected") ? " ✓" : " —")
+            btPowered = o.optBoolean("powered", true);
+            phoneConnected = ph != null && ph.optBoolean("connected");
+            String s = btPowered ? "" : "BT выкл · ";
+            s += "Тел: " + btName(ph) + (phoneConnected ? " ✓" : " —")
                     + " · Науш: " + btName(hs) + (hs != null && hs.optBoolean("connected") ? " ✓" : " —");
             if (o.optBoolean("scanning")) s += " · идёт поиск…";
             btText.setText(s);
+            renderState(lastDur, lastFile);
         });
     }
 
@@ -506,6 +522,9 @@ public class MainActivity extends Activity {
             final java.util.ArrayList<String> labels = new java.util.ArrayList<>();
             final java.util.ArrayList<String> macs = new java.util.ArrayList<>();
             boolean scanning = o.optBoolean("scanning");
+            boolean powered = o.optBoolean("powered", true);
+            labels.add(powered ? "🔌 Выключить Bluetooth" : "🔌 Включить Bluetooth");
+            macs.add("power");
             labels.add(scanning ? "⏳ Идёт поиск…" : "🔍 Поиск устройств");
             macs.add("");
             // сначала найденные, потом уже известные
@@ -531,11 +550,22 @@ public class MainActivity extends Activity {
                     .setTitle("Bluetooth")
                     .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                         String mac = macs.get(which);
-                        if (mac.isEmpty()) startBtScan();
+                        if ("power".equals(mac)) toggleBtPower();
+                        else if (mac.isEmpty()) startBtScan();
                         else btAction(mac);
                     })
                     .setNegativeButton("Закрыть", null)
                     .show();
+        });
+    }
+
+    private void toggleBtPower() {
+        boolean on = !btPowered;
+        statusText.setText(on ? "включаю Bluetooth…" : "выключаю Bluetooth…");
+        call("/bt/power?on=" + (on ? "1" : "0"), "POST", (o, rerr) -> {
+            if (rerr != null) statusText.setText("ошибка: " + rerr);
+            refreshBt();
+            refresh();
         });
     }
 
