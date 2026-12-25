@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private android.widget.SeekBar farVol, nearVol;
     private TextView farVolLabel, nearVolLabel;
     private CheckBox filtersChk;
+    private TextView diskText;
     private CheckBox autoRec;
     private ListView list;
 
@@ -88,6 +89,7 @@ public class MainActivity extends Activity {
         farVolLabel = findViewById(R.id.farVolLabel);
         nearVolLabel = findViewById(R.id.nearVolLabel);
         filtersChk = findViewById(R.id.filtersChk);
+        diskText = findViewById(R.id.diskText);
         setupAudioUi();
         autoRec = findViewById(R.id.autoRec);
         list = findViewById(R.id.list);
@@ -123,7 +125,7 @@ public class MainActivity extends Activity {
             }
         });
         list.setOnItemLongClickListener((p, v, pos, id) -> {
-            if (pos < names.size()) confirmDelete(names.get(pos));
+            if (pos < names.size()) fileMenu(names.get(pos));
             return true;
         });
 
@@ -249,6 +251,12 @@ public class MainActivity extends Activity {
             if (e != null && !e.isEmpty() && !"null".equals(e)) s += "\nошибка: " + e;
             statusText.setText(s);
             renderState(dur, o.optString("file", ""));
+            JSONObject d = o.optJSONObject("disk");
+            if (d != null && d.has("free")) {
+                double gb = d.optDouble("free", 0) / 1073741824.0;
+                double hrs = d.optDouble("hours", 0);
+                diskText.setText(getString(R.string.disk_free, String.format(Locale.US, "%.1f ГБ", gb), hrs));
+            }
         });
     }
 
@@ -348,6 +356,34 @@ public class MainActivity extends Activity {
             if (names.isEmpty()) adapter.add("записей нет");
             adapter.notifyDataSetChanged();
         });
+    }
+
+    private void fileMenu(String name) {
+        String[] items = {"⬇ Скачать на телефон", "🗑 Удалить", "Отмена"};
+        new AlertDialog.Builder(this)
+                .setTitle(name)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) download(name);
+                    else if (which == 1) confirmDelete(name);
+                })
+                .show();
+    }
+
+    private void download(String name) {
+        try {
+            String url = base() + "/recordings/" + Uri.encode(name);
+            android.app.DownloadManager dm =
+                    (android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url));
+            r.setTitle(name);
+            r.setDescription("Pi Headset: запись разговора");
+            r.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            r.setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, name);
+            dm.enqueue(r);
+            statusText.setText("скачиваю " + name + "…");
+        } catch (Exception e) {
+            statusText.setText("скачать не удалось: " + e.getMessage());
+        }
     }
 
     private void confirmDelete(String name) {

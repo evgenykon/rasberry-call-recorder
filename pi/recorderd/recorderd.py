@@ -18,6 +18,7 @@ import signal
 import subprocess
 import threading
 import time
+import shutil
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse, unquote
@@ -38,7 +39,7 @@ DEFAULTS = {
     "PW_LATENCY": "20ms",
     # усиление каналов при сведении (микрофон наушников обычно тихий)
     "FAR_GAIN": "1",
-    "NEAR_GAIN": "4",
+    "NEAR_GAIN": "2",
     # Bluetooth (управление со стороны приложения)
     "PHONE_MAC": "",
     "HEADSET_MAC": "",
@@ -234,6 +235,18 @@ def stop_recording() -> dict:
                 "url": "/recordings/" + name}
 
 
+def disk_info() -> dict:
+    """Свободное место под записи и оценка, сколько часов стерео-WAV ещё влезет."""
+    try:
+        du = shutil.disk_usage(CFG["RECORDS_DIR"])
+    except OSError as e:
+        return {"error": str(e)}
+    bps = int(CFG["SAMPLE_RATE"]) * 2 * 2  # 2 канала, 16 бит
+    return {"free": du.free, "total": du.total, "used": du.used,
+            "bytes_per_hour": bps * 3600,
+            "hours": round(du.free / float(bps * 3600), 1)}
+
+
 def status() -> dict:
     with L:
         return {
@@ -244,6 +257,7 @@ def status() -> dict:
             "gadget_attached": gadget_attached(),
             "sources": {"far": CFG["FAR_DEV"], "near": CFG["NEAR_DEV"]},
             "records_dir": CFG["RECORDS_DIR"],
+            "disk": disk_info(),
             "error": STATE["error"],
         }
 
@@ -283,9 +297,9 @@ def save_settings() -> None:
         print("settings save error:", e, flush=True)
 
 
-def _audio_node(kind: str) -> str | None:
+def _audio_node(kind: str) -> dict | None:
     """PipeWire-узел для регулировки: far -> наушники (sco.sink наушников),
-    near -> усилитель в звонок (sco.sink телефона)."""
+    near -> усиление в звонок (sco.sink телефона). Возвращает {"id", "name"}."""
     mac = (CFG["HEADSET_MAC"] if kind == "far" else CFG["PHONE_MAC"]).upper()
     for o in _pw_dump():
         if o.get("type") != "PipeWire:Interface:Node":
@@ -293,7 +307,7 @@ def _audio_node(kind: str) -> str | None:
         pr = (o.get("info") or {}).get("props") or {}
         if (pr.get("api.bluez5.address") or "").upper() == mac \
                 and pr.get("factory.name") == "api.bluez5.sco.sink":
-            return pr.get("node.name")
+            return {"id": o.get("id"), "name": pr.get("node.name")}
     return None
 
 
@@ -301,25 +315,25 @@ def set_volume(kind: str, value: float) -> dict:
     value = max(0.0, min(2.0, float(value)))
     SETTINGS[kind] = value
     save_settings()
-    name = _audio_node(kind)
+    node = _audio_node(kind)
     applied = False
     err = None
-    if name:
+    if node and node.get("id") is not None:
         try:
-            r = subprocess.run(["pactl", "set-sink-volume", name, f"{int(round(value * 100))}%"],
+            r = subprocess.run(["wpctl", "set-volume", str(node["id"]), f"{value:.2f}"],
                                capture_output=True, text=True, timeout=5)
             applied = r.returncode == 0
             err = None if applied else (r.stderr.strip() or "wpctl failed")
         except Exception as e:  # noqa: BLE001
             err = str(e)
     return {"ok": True, "side": kind, "value": value, "applied": applied,
-            "node": name, "error": err}
+            "node": node.get("name") if node else None, "error": err}
 
 
 def audio_status() -> dict:
-    out = {"far": SETTINGS["far"], "near": SETTINGS["near"], "filters": bool(SETTINGS["filters"]),
-           "nodes": {"far": _audio_node("far"), "near": _audio_node("near")}}
-    return out
+    f, n = _audio_node("far"), _audio_node("near")
+    return {"far": SETTINGS["far"], "near": SETTINGS["near"], "filters": bool(SETTINGS["filters"]),
+            "nodes": {"far": f["name"] if f else None, "near": n["name"] if n else None}}
 
 
 def list_recordings() -> list[dict]:

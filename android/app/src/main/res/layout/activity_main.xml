@@ -57,6 +57,15 @@
         android:textColor="#FF9E9E9E"
         android:textSize="13sp" />
 
+    <TextView
+        android:id="@+id/diskText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="@string/disk_checking"
+        android:textColor="#FF9E9E9E"
+        android:textSize="13sp" />
+
     <!-- главный индикатор: ожидание звонка / идёт запись / нет связи -->
     <TextView
         android:id="@+id/bigState"
