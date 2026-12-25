@@ -1,0 +1,13 @@
+# локальные файлы сборки
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+*.keystore
+*.jks
+# Python
+__pycache__/
+*.pyc
+# редакторы
+.idea/
+.vscode/

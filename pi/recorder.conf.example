@@ -1,0 +1,18 @@
+# /etc/pi-headset/recorder.conf — настройки recorderd (см. README)
+PORT=8081
+RECORDS_DIR=/home/@USER@/records
+
+# Куда телефон (UAC2-гаджет) отдаёт голос собеседника: ALSA card name UAC2Gadget
+FAR_DEV=hw:CARD=UAC2Gadget,DEV=0
+FAR_CHANNELS=2
+
+# Микрофон гарнитуры. Для USB-звуковой карты — hw:CARD=<имя>,DEV=0;
+# для Bluetooth HFP (PipeWire) — узел PipeWire/ALSA, например plughw:CARD=bluez_source...,DEV=0
+# или оставьте default (системный источник по умолчанию).
+NEAR_DEV=default
+NEAR_CHANNELS=1
+
+SAMPLE_RATE=48000
+
+# Имя UDC OTG-контроллера USB-C (Pi 4B: fe980000.usb)
+UDC=fe980000.usb

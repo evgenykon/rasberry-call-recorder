@@ -1,0 +1,16 @@
+[Unit]
+Description=Pi Headset Recorder HTTP service (recorderd)
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+SupplementaryGroups=audio
+ExecStart=/usr/bin/python3 /opt/pi-headset/recorderd.py
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

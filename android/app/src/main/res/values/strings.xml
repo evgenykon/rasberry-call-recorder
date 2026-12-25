@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pi Headset</string>
+    <string name="hint_url">http://адрес-pi:8081</string>
+    <string name="hint_number">номер для звонка</string>
+    <string name="save">OK</string>
+    <string name="call">Позвонить</string>
+    <string name="record">● Запись</string>
+    <string name="stop">■ Стоп</string>
+    <string name="auto_record">Автозапись по звонку</string>
+    <string name="recordings">Записи (тап — прослушать, долгий тап — удалить)</string>
+    <string name="status_connecting">Подключение…</string>
+</resources>

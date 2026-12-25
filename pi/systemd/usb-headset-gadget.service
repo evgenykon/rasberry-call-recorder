@@ -1,0 +1,13 @@
+[Unit]
+Description=USB UAC2 headset gadget (Pi 4 as USB headset for the phone)
+ConditionPathExists=/sys/class/udc/fe980000.usb
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/usb-headset-gadget.sh start
+ExecStop=/usr/local/bin/usb-headset-gadget.sh stop
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,106 @@
+# raspberry-call-recorder
+
+Запись телефонного разговора через Raspberry Pi: Pi притворяется USB-гарнитурой
+(USB Audio Class 2 gadget) для Android-телефона, гарнитура подключается к Pi,
+а звук звонка в обе стороны пишется в стерео-WAV: слева — собеседник,
+справа — вы.
+
+```
+Телефон ──USB-C──► Raspberry Pi 4B (UAC2 gadget)
+                      │  ALSA: UAC2Gadget (capture = голос собеседника,
+                      │                    playback = ваш голос в звонок)
+                      ├──► Гарнитура (Bluetooth HFP / USB-звук)
+                      └──► recorderd (HTTP :8081) ──► records/*.wav
+                              ▲
+                    Android-приложение «Pi Headset» (пульт)
+```
+
+## Состав
+
+| Каталог | Что |
+|---|---|
+| `pi/gadget/` | скрипт и systemd-юнит USB UAC2-гаджета (`dtoverlay=dwc2,dr_mode=peripheral`) |
+| `pi/recorderd/` | HTTP-сервис записи (Python 3, только stdlib) + встроенная веб-страница |
+| `pi/systemd/` | systemd-юниты |
+| `pi/install.sh` | установка всего на Pi (idempotent) |
+| `android/` | приложение-пульт (Java, без внешних зависимостей кроме android.jar) |
+
+## Требования к железу
+
+- Raspberry Pi 4B (OTG-контроллер висит на порту USB-C).
+- Питание Pi — **не через USB-C**: 5 В на GPIO (пины 2/4 = +5 В, 6 = GND),
+  PoE или USB-C-сплиттер power+data. USB-C уходит в телефон.
+- Кабель USB-C ↔ USB-C (телефон — host).
+- Гарнитура с микрофоном:
+  - Bluetooth (Pi — HFP audio gateway), либо
+  - проводная в USB-звуковую карту (у Pi 4 на 3.5-мм джеке микрофонного входа нет).
+- На телефоне: Android с поддержкой USB Audio Class 2 (Android 5+).
+
+## Установка на Pi
+
+```bash
+git clone <repo> && cd raspberry-call-recorder
+sudo ./pi/install.sh            # gadget + recorderd + systemd
+```
+
+`install.sh` дописывает `dtoverlay=dwc2,dr_mode=peripheral` в `config.txt`
+(с бэкапом) и требует перезагрузки.
+
+## Настройка
+
+`/etc/pi-headset/recorder.conf`:
+
+```ini
+PORT=8081
+RECORDS_DIR=/home/<user>/records
+FAR_DEV=hw:CARD=UAC2Gadget,DEV=0
+FAR_CHANNELS=2
+NEAR_DEV=default
+NEAR_CHANNELS=1
+SAMPLE_RATE=48000
+```
+
+- `FAR_DEV` — устройство ALSA, куда телефон отдаёт голос собеседника
+  (capture-сторона UAC2-гаджета).
+- `NEAR_DEV` — микрофон гарнитуры (ALSA-узлы PipeWire видны как
+  `plughw:CARD=...` или через `default`; можно указать `pw:`-источник).
+
+## API recorderd
+
+| Метод | Путь | Описание |
+|---|---|---|
+| GET | `/` | веб-пульт (работает из браузера телефона) |
+| GET | `/status` | `{recording, file, duration, gadget_attached, sources}` |
+| POST | `/record/start?name=` | начать запись |
+| POST | `/record/stop` | остановить и свести два канала в стерео-WAV |
+| GET | `/recordings` | список файлов |
+| GET | `/recordings/<file>` | отдать WAV (поддерживает Range) |
+| DELETE | `/recordings/<file>` | удалить запись |
+
+Секретов в репозитории нет; адрес Pi задаётся в приложении в его настройках.
+
+## Android-приложение «Pi Headset»
+
+Пульт к `recorderd` — записывает не телефон, а Pi:
+
+- адрес Pi вводится в приложении и хранится в его SharedPreferences (в репозиторий не попадает);
+- кнопка **● Запись / ■ Стоп**, индикатор «пишет / не пишет», подключён ли телефон как USB-гарнитура;
+- **автозапись по звонку**: слушает состояние звонка (OFFHOOK) и сам стартует/останавливает запись;
+- набор номера (`ACTION_CALL`), список записей (тап — прослушать в браузере, долгий тап — удалить).
+
+Сборка (нужны JDK 17, Android SDK с `platforms;android-35` и `build-tools;35.0.0`):
+
+```bash
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME=/path/to/android-sdk
+cd android && gradle :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+`android/local.properties` (путь к SDK) — локальный, в репозиторий не входит (`.gitignore`).
+
+## Самопроверка без телефона и гарнитуры
+
+`tests/loopback_test.sh` прогоняет весь конвейер на свободных сабдевайсах ALSA Loopback:
+два тона (440 и 880 Гц) → `recorderd` → стерео-WAV 48 кГц, проверяет RMS в каналах.
+
