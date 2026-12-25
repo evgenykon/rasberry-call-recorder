@@ -210,9 +210,10 @@ def stop_recording() -> dict:
         far_chain = "highpass=f=90" if filt else "anull"
         near_chain = ("highpass=f=90,afftdn=nr=10:nf=-45,dynaudnorm=f=250:g=5"
                       if filt else "anull")
+        lim = "alimiter=limit=0.97:attack=5:release=50:level=disabled"
         if have_far and have_near:
-            vf = (f"[0:a]pan=mono|c0=c0,{far_chain},volume={far_gain:.2f}[l];"
-                  f"[1:a]pan=mono|c0=c0,{near_chain},volume={near_gain:.2f}[r];"
+            vf = (f"[0:a]pan=mono|c0=c0,{far_chain},volume={far_gain:.2f},{lim}[l];"
+                  f"[1:a]pan=mono|c0=c0,{near_chain},volume={near_gain:.2f},{lim}[r];"
                   "[l][r]amerge=inputs=2[a]")
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y",
                    "-i", far, "-i", near, "-filter_complex", vf, "-map", "[a]",
