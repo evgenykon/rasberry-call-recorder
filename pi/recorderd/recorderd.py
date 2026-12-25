@@ -35,6 +35,7 @@ DEFAULTS = {
     "NEAR_CHANNELS": "1",
     "SAMPLE_RATE": "48000",
     "UDC": "fe980000.usb",
+    "APK_PATH": os.path.expanduser("~/apk-staging/app-debug.apk"),   # раздаётся страницей как /apk
     # Bluetooth-режим: FAR_DEV=pw:<MAC телефона>, NEAR_DEV=pw:<MAC наушников>
     "PW_WAIT": "8",          # сколько ждать появления SCO-узла звонка, с
     "PW_LATENCY": "20ms",
@@ -679,6 +680,10 @@ background:#3a3a40;margin-right:6px}.dot.on{background:#b6ff1a}.dot.rec{backgrou
 <h2>Записи</h2>
 <div class="card"><ul id="list" style="list-style:none;margin:0;padding:0"></ul></div>
 
+<h2>Приложение</h2>
+<div class="card"><div class="row" style="margin-top:0"><a class="btn" style="text-align:center;text-decoration:none" href="/apk">⬇ Скачать Pi Headset (APK)</a></div>
+<div class="sub" style="margin-top:8px">последняя версия для телефона; после скачивания разреши установку из браузера</div></div>
+
 <h2>Позвонить</h2>
 <div class="card"><div class="row" style="margin-top:0"><input id="num" type="tel"
 placeholder="номер" inputmode="tel"><button class="btn" onclick="dial()">Набрать</button></div></div>
@@ -822,6 +827,15 @@ class Handler(BaseHTTPRequestHandler):
                 n = 150
             return self._send(200, logs_tail(max(10, min(n, 2000))).encode("utf-8", "replace"),
                               "text/plain; charset=utf-8")
+        if p == "/apk":
+            path = CFG["APK_PATH"]
+            if not os.path.isfile(path):
+                return self._json({"ok": False, "error": "apk not found on Pi"}, 404)
+            size = os.path.getsize(path)
+            with open(path, "rb") as fh:
+                data = fh.read()
+            return self._send(200, data, "application/vnd.android.package-archive", {
+                "Content-Disposition": 'attachment; filename="pi-headset.apk"'})
         if p == "/recordings":
             return self._json(list_recordings())
         if p.startswith("/recordings/"):
