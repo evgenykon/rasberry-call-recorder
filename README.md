@@ -79,6 +79,16 @@ SAMPLE_RATE=48000
 - `NEAR_DEV` — микрофон гарнитуры (ALSA-узлы PipeWire видны как
   `plughw:CARD=...` или через `default`; можно указать `pw:`-источник).
 
+## Веб-пульт (одна страница на Pi)
+
+`recorderd` поднимается при загрузке (`recorderd.service` enabled) и отдаёт на `http://<pi>:8081/`
+одну страницу: состояние (ожидание звонка / идёт запись), кнопки записи, **блок Bluetooth**
+(индикатор адаптера, «Включить/Выключить BT», «Поиск», список устройств с кнопками
+подключить/отключить), список записей (▶ / ⭳ / 🗑) и набор номера.
+
+Bluetooth **не включается сам при загрузке**: в `/etc/bluetooth/main.conf` ставится
+`[Policy] AutoEnable=false`; адаптер поднимается кнопкой на странице (или `POST /bt/power?on=1`).
+
 ## API recorderd
 
 | Метод | Путь | Описание |
@@ -88,6 +98,7 @@ SAMPLE_RATE=48000
 | POST | `/record/start?name=` | начать запись |
 | POST | `/record/stop` | остановить и свести два канала в стерео-WAV |
 | GET | `/bt/status` | Bluetooth: телефон/наушники (connected, paired), список устройств, результат скана |
+| POST | `/bt/power?on=1\|0` | включить/выключить Bluetooth-адаптер (`bluetoothctl power`) |
 | POST | `/bt/scan` | поиск устройств (~10 с), результат в `/bt/status` → `found` |
 | POST | `/bt/connect?mac=` | pair (если не сопряжено) → trust → connect |
 | POST | `/bt/disconnect?mac=` | отключить устройство |

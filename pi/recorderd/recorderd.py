@@ -539,11 +539,30 @@ def bt_devices() -> list[dict]:
     return out
 
 
+def bt_powered() -> bool:
+    try:
+        return "Powered: yes" in _bt("show", timeout=5).stdout
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def bt_power(on: bool) -> dict:
+    try:
+        r = _bt("power", "on" if on else "off", timeout=10)
+        out = (r.stdout + r.stderr).strip()
+        time.sleep(0.5)
+        pwr = bt_powered()
+        return {"ok": pwr == bool(on), "powered": pwr, "output": out}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)}
+
+
 def bt_status() -> dict:
     devs = bt_devices()
     phone = next((d for d in devs if d["mac"].upper() == CFG["PHONE_MAC"].upper()), None)
     headset = next((d for d in devs if d["mac"].upper() == CFG["HEADSET_MAC"].upper()), None)
     return {
+        "powered": bt_powered(),
         "phone": {"mac": CFG["PHONE_MAC"],
                   "name": phone["name"] if phone else "",
                   "connected": bool(phone and phone["connected"]),
@@ -623,40 +642,103 @@ def bt_forget(mac: str) -> dict:
 
 PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pi Headset Recorder</title><style>
-:root{color-scheme:dark}body{font:16px/1.4 system-ui,sans-serif;margin:0;padding:16px;
-background:#111;color:#eee;max-width:560px;margin:auto}h1{font-size:20px;margin:4px 0 12px}
-.row{display:flex;gap:8px;margin:8px 0}.btn{flex:1;padding:16px;border:0;border-radius:10px;
-font-size:17px;font-weight:600;cursor:pointer;background:#2a2a2a;color:#eee}
-.rec{background:#c62828}.stop{background:#37474f}.on{background:#c62828;animation:p 1s infinite}
-@keyframes p{50%{opacity:.6}}#st{margin:10px 0;color:#9e9e9e;font-size:14px}
-input{flex:1;padding:12px;border-radius:10px;border:1px solid #333;background:#1b1b1b;color:#eee;font-size:16px}
-li{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #222;align-items:center}
-a{color:#8ab4f8;text-decoration:none}.muted{color:#777;font-size:13px}</style></head>
-<body><h1>Pi Headset Recorder</h1><div id="st">…</div>
-<div class="row"><input id="num" type="tel" placeholder="номер для звонка" inputmode="tel">
-<button class="btn" onclick="dial()">Позвонить</button></div>
-<div class="row"><button id="rec" class="btn rec" onclick="toggle()">● Запись</button>
-<button class="btn" onclick="load()">Обновить</button></div>
-<ul id="list"></ul><script>
-let rec=false,started=null,tick=null;
+<title>Pi Headset</title><style>
+*{box-sizing:border-box}body{font:15px/1.45 system-ui,sans-serif;margin:0;padding:16px;
+background:#0e0e10;color:#eaeaea;max-width:560px;margin:auto}
+h1{font-size:18px;letter-spacing:.14em;margin:2px 0 10px;text-transform:uppercase}
+h2{font-size:12px;letter-spacing:.12em;color:#8b8b90;margin:16px 2px 6px;text-transform:uppercase}
+.card{background:#17171a;border:1px solid #2a2a30;border-radius:16px;padding:14px;margin:8px 0}
+#state{font-size:19px;font-weight:700;color:#b6ff1a;text-align:center}
+#state.rec{color:#ff5252}
+.sub{color:#8b8b90;font-size:12px}
+.row{display:flex;gap:8px;margin-top:8px}
+.btn{flex:1;padding:13px;border:1px solid #2e2e34;border-radius:22px;font-size:14px;font-weight:600;
+cursor:pointer;background:#1f1f23;color:#b6ff1a}
+.btn.red{color:#ff5252}.btn.dim{color:#8b8b90}
+input{flex:1;min-width:0;padding:13px;border-radius:12px;border:1px solid #2a2a30;background:#17171a;
+color:#eaeaea;font-size:15px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 2px;
+border-bottom:1px solid #1f1f23}.item:last-child{border-bottom:0}
+.chip{padding:8px 14px;border-radius:18px;border:1px solid #2e2e34;background:#1f1f23;
+color:#b6ff1a;font-size:13px;cursor:pointer;white-space:nowrap}
+.chip.off{color:#8b8b90}.chip.red{color:#ff5252}
+a{color:#b6ff1a;text-decoration:none}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;
+background:#3a3a40;margin-right:6px}.dot.on{background:#b6ff1a}.dot.rec{background:#ff5252}
+</style></head><body>
+<h1>Pi Headset</h1>
+<div class="card"><div id="state">…</div><div id="st" class="sub" style="text-align:center;margin-top:6px"></div>
+<div class="row"><button class="btn" onclick="toggle()" id="rec">● Запись</button>
+<button class="btn dim" onclick="load()">↻</button></div></div>
+
+<h2>Bluetooth</h2>
+<div class="card"><div id="bt" class="sub">…</div>
+<div class="row"><button class="btn" id="power" onclick="powerToggle()">…</button>
+<button class="btn" onclick="scan()">🔍 Поиск</button></div>
+<div id="devs"></div></div>
+
+<h2>Записи</h2>
+<div class="card"><ul id="list" style="list-style:none;margin:0;padding:0"></ul></div>
+
+<h2>Позвонить</h2>
+<div class="card"><div class="row" style="margin-top:0"><input id="num" type="tel"
+placeholder="номер" inputmode="tel"><button class="btn" onclick="dial()">Набрать</button></div></div>
+
+<script>
+let rec=false, powered=false, scanning=false;
 async function api(u,m){const r=await fetch(u,{method:m||'GET'});return r.json()}
 function fmt(t){if(!t)return '';t=Math.round(t);return (t/60|0)+':'+String(t%60).padStart(2,'0')}
-async function refresh(){try{const s=await api('/status');rec=s.recording;started=s.started;
-document.getElementById('st').textContent=(rec?'● ЗАПИСЬ '+(s.duration?fmt(s.duration):''):'не пишет')+
-' · телефон '+(s.gadget_attached?'подключён':'не подключён')+(s.error?' · ошибка: '+s.error:'');
-const b=document.getElementById('rec');b.textContent=rec?'■ Стоп':'● Запись';b.className='btn '+(rec?'on':'rec');
-if(rec&&!tick)tick=setInterval(refresh,1000);if(!rec&&tick){clearInterval(tick);tick=null}
-}catch(e){document.getElementById('st').textContent='нет связи с Pi: '+e}}
+async function refresh(){
+ try{
+  const s=await api('/status');
+  rec=s.recording;
+  const el=document.getElementById('state');
+  el.textContent=rec?('● ЗАПИСЬ '+(s.duration?fmt(s.duration):'')):'ОЖИДАНИЕ ЗВОНКА';
+  el.className=rec?'rec':'';
+  document.getElementById('st').textContent=(s.error?'ошибка: '+s.error:'');
+  const b=document.getElementById('rec');b.textContent=rec?'■ Стоп':'● Запись';b.className='btn'+(rec?' red':'');
+  if(!rec&&document.activeElement!==document.getElementById('num')) load();
+ }catch(e){document.getElementById('state').textContent='НЕТ СВЯЗИ С Pi';document.getElementById('state').className='rec'}
+ btRefresh();
+}
+async function btRefresh(){
+ try{
+  const b=await api('/bt/status');
+  powered=b.powered; scanning=b.scanning;
+  document.getElementById('bt').innerHTML='<span class="dot'+(powered?' on':'')+'"></span> адаптер '+(powered?'включён':'ВЫКЛЮЧЕН')+
+   ' · тел: '+(b.phone.connected?'подключён':(b.phone.paired?'отключён':'нет'))+
+   ' · науш: '+(b.headset.connected?'подключены':(b.headset.paired?'отключены':'нет'))+(scanning?' · идёт поиск…':'');
+  document.getElementById('power').textContent=powered?'Выключить BT':'Включить BT';
+  document.getElementById('power').className='btn'+(powered?' red':'');
+  const seen={}; let h='';
+  for (const arr of [b.found||[], b.devices||[]]) for (const d of arr) {
+    if (seen[d.mac]) continue; seen[d.mac]=1;
+    const tag=d.role==='phone'?'телефон':(d.role==='headset'?'наушники':'');
+    h+='<div class="item"><span>'+d.name+(tag?' <span class="sub">['+tag+']</span>':'')+'</span>'+
+       '<button class="chip'+(d.connected?' red':'')+'" onclick="devAction(\\''+d.mac+'\\','+(d.connected?1:0)+')">'+
+       (d.connected?'отключить':(d.paired?'подключить':'подключить (новое)'))+'</button></div>';
+  }
+  document.getElementById('devs').innerHTML=h||'<div class="sub" style="padding-top:8px">устройств нет — нажми «Поиск»</div>';
+ }catch(e){document.getElementById('bt').textContent='нет связи с Pi'}
+}
 async function toggle(){const r=rec?await api('/record/stop','POST'):await api('/record/start','POST');
-if(!r.ok&&r.error)alert(r.error);await refresh();if(!rec)load()}
+ if(!r.ok&&r.error)alert(r.error); await refresh()}
+async function powerToggle(){ if(powered && !confirm('Выключить Bluetooth-адаптер? Звонки через Pi работать не будут.')) return;
+ const r=await api('/bt/power?on='+(powered?0:1),'POST'); if(r.error) alert(r.error); btRefresh()}
+async function scan(){await api('/bt/scan','POST'); btRefresh()}
+async function devAction(mac,conn){const r=await api('/bt/'+(conn?'disconnect':'connect')+'?mac='+encodeURIComponent(mac),'POST');
+ if(!r.ok&&r.error) alert(r.error||r.output||'не удалось'); btRefresh()}
 function dial(){const n=document.getElementById('num').value.trim();if(n)location.href='tel:'+n}
-async function load(){const l=await (await fetch('/recordings')).json();
-document.getElementById('list').innerHTML=l.map(x=>'<li><span>'+x.name+'<br><span class="muted">'+
-fmt(x.duration)+' · '+(x.size/1048576).toFixed(1)+' МБ</span></span><span><a href="'+x.url+'">▶</a> '+
-'<a href="'+x.url+'" download>⭳</a></span></li>').join('')||'<li class="muted">записей нет</li>'}
-refresh();load();setInterval(refresh,2000);</script></body></html>
-"""
+async function load(){try{const l=await (await fetch('/recordings')).json();
+ document.getElementById('list').innerHTML=l.map(x=>'<li class="item"><span>'+x.name+
+ '<br><span class="sub">'+fmt(x.duration)+' · '+(x.size/1048576).toFixed(1)+' МБ</span></span>'+
+ '<span><a href="'+x.url+'">▶</a> &nbsp; <a href="'+x.url+'" download>⭳</a> &nbsp; '+
+ '<a href="#" onclick="del(\\''+x.name+'\\');return false" style="color:#8b8b90">🗑</a></span></li>').join('')||
+ '<li class="sub">записей нет</li>'}catch(e){}}
+async function del(n){if(!confirm('Удалить '+n+'?'))return; await fetch('/recordings/'+encodeURIComponent(n),{method:'DELETE'}); load()}
+refresh(); load(); setInterval(refresh,2000);
+</script></body></html>"""
+
+
 
 
 # --------------------------------------------------------------------------- http
@@ -773,6 +855,10 @@ class Handler(BaseHTTPRequestHandler):
             save_settings()
             return self._json({"ok": True, "filters": SETTINGS["filters"]})
         mac = q.get("mac", [""])[0]
+        if u.path == "/bt/power":
+            on = q.get("on", ["1"])[0] not in ("0", "false", "off")
+            r = bt_power(on)
+            return self._json(r, 200 if r.get("ok") else 502)
         if u.path == "/bt/scan":
             return self._json(bt_scan_start())
         if u.path == "/bt/connect":
