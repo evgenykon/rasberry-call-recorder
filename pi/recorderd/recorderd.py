@@ -36,6 +36,9 @@ DEFAULTS = {
     # Bluetooth-режим: FAR_DEV=pw:<MAC телефона>, NEAR_DEV=pw:<MAC наушников>
     "PW_WAIT": "8",          # сколько ждать появления SCO-узла звонка, с
     "PW_LATENCY": "20ms",
+    # усиление каналов при сведении (микрофон наушников обычно тихий)
+    "FAR_GAIN": "1",
+    "NEAR_GAIN": "4",
     # Bluetooth (управление со стороны приложения)
     "PHONE_MAC": "",
     "HEADSET_MAC": "",
@@ -200,14 +203,23 @@ def stop_recording() -> dict:
         near = os.path.join(tmp, "near.wav")
         have_far = os.path.getsize(far) > 44 if os.path.exists(far) else False
         have_near = os.path.getsize(near) > 44 if os.path.exists(near) else False
+        far_gain = float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far", 1.0))
+        near_gain = float(CFG["NEAR_GAIN"]) * float(SETTINGS.get("near", 1.0))
+        filt = bool(SETTINGS.get("filters", True))
+        far_chain = "highpass=f=90" if filt else "anull"
+        near_chain = ("highpass=f=90,afftdn=nr=10:nf=-45,dynaudnorm=f=250:g=5"
+                      if filt else "anull")
         if have_far and have_near:
-            vf = ("[0:a]pan=mono|c0=c0[l];[1:a]pan=mono|c0=c0[r];"
+            vf = (f"[0:a]pan=mono|c0=c0,{far_chain},volume={far_gain:.2f}[l];"
+                  f"[1:a]pan=mono|c0=c0,{near_chain},volume={near_gain:.2f}[r];"
                   "[l][r]amerge=inputs=2[a]")
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y",
                    "-i", far, "-i", near, "-filter_complex", vf, "-map", "[a]",
                    "-ar", CFG["SAMPLE_RATE"], "-c:a", "pcm_s16le", out]
         elif have_far:
+            far_gain = float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far", 1.0))
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", far,
+                   "-af", f"volume={far_gain:.2f}",
                    "-ac", "2", "-ar", CFG["SAMPLE_RATE"], "-c:a", "pcm_s16le", out]
         else:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -246,6 +258,68 @@ def logs_tail(lines: int = 150) -> str:
         return r.stdout or r.stderr or ""
     except Exception as e:  # noqa: BLE001
         return "log error: " + str(e)
+
+
+SETTINGS_PATH = os.path.expanduser("~/.pi-headset/settings.json")
+SETTINGS: dict = {"far": 1.0, "near": 1.0, "filters": True}
+
+
+def load_settings() -> None:
+    try:
+        with open(SETTINGS_PATH, encoding="utf-8") as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            SETTINGS.update({k: d[k] for k in SETTINGS if k in d})
+    except Exception:  # noqa: BLE001 — файла ещё нет
+        pass
+
+
+def save_settings() -> None:
+    try:
+        os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
+        with open(SETTINGS_PATH, "w", encoding="utf-8") as fh:
+            json.dump(SETTINGS, fh)
+    except Exception as e:  # noqa: BLE001
+        print("settings save error:", e, flush=True)
+
+
+def _audio_node(kind: str) -> str | None:
+    """PipeWire-узел для регулировки: far -> наушники (sco.sink наушников),
+    near -> усилитель в звонок (sco.sink телефона)."""
+    mac = (CFG["HEADSET_MAC"] if kind == "far" else CFG["PHONE_MAC"]).upper()
+    for o in _pw_dump():
+        if o.get("type") != "PipeWire:Interface:Node":
+            continue
+        pr = (o.get("info") or {}).get("props") or {}
+        if (pr.get("api.bluez5.address") or "").upper() == mac \
+                and pr.get("factory.name") == "api.bluez5.sco.sink":
+            return pr.get("node.name")
+    return None
+
+
+def set_volume(kind: str, value: float) -> dict:
+    value = max(0.0, min(2.0, float(value)))
+    SETTINGS[kind] = value
+    save_settings()
+    name = _audio_node(kind)
+    applied = False
+    err = None
+    if name:
+        try:
+            r = subprocess.run(["pactl", "set-sink-volume", name, f"{int(round(value * 100))}%"],
+                               capture_output=True, text=True, timeout=5)
+            applied = r.returncode == 0
+            err = None if applied else (r.stderr.strip() or "wpctl failed")
+        except Exception as e:  # noqa: BLE001
+            err = str(e)
+    return {"ok": True, "side": kind, "value": value, "applied": applied,
+            "node": name, "error": err}
+
+
+def audio_status() -> dict:
+    out = {"far": SETTINGS["far"], "near": SETTINGS["near"], "filters": bool(SETTINGS["filters"]),
+           "nodes": {"far": _audio_node("far"), "near": _audio_node("near")}}
+    return out
 
 
 def list_recordings() -> list[dict]:
@@ -491,6 +565,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(status())
         if p == "/bt/status":
             return self._json(bt_status())
+        if p == "/audio":
+            return self._json(audio_status())
         if p == "/log":
             try:
                 n = int(parse_qs(u.query).get("lines", ["150"])[0])
@@ -516,6 +592,20 @@ class Handler(BaseHTTPRequestHandler):
             r = stop_recording()
             return self._json(r, 200 if r["ok"] else 409)
         q = parse_qs(u.query)
+        if u.path == "/audio/set":
+            side = q.get("side", [""])[0]
+            if side not in ("far", "near"):
+                return self._json({"ok": False, "error": "side must be far|near"}, 400)
+            try:
+                val = float(q.get("value", ["1.0"])[0])
+            except ValueError:
+                return self._json({"ok": False, "error": "bad value"}, 400)
+            return self._json(set_volume(side, val))
+        if u.path == "/audio/filters":
+            on = q.get("on", ["1"])[0] not in ("0", "false", "off")
+            SETTINGS["filters"] = bool(on)
+            save_settings()
+            return self._json({"ok": True, "filters": SETTINGS["filters"]})
         mac = q.get("mac", [""])[0]
         if u.path == "/bt/scan":
             return self._json(bt_scan_start())
@@ -548,6 +638,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     load_config()
+    load_settings()
     srv = ThreadingHTTPServer(("0.0.0.0", int(CFG["PORT"])), Handler)
     srv.daemon_threads = True
     print(f"recorderd listening on :{CFG['PORT']} records={CFG['RECORDS_DIR']}", flush=True)

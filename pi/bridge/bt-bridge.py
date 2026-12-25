@@ -17,6 +17,7 @@ import subprocess
 import time
 
 CONF = os.environ.get("RECORDER_CONF", "/etc/pi-headset/recorder.conf")
+_vol_applied = None
 
 
 def conf() -> dict[str, str]:
@@ -101,7 +102,29 @@ def link(src_node: str, dst_node: str, existing: set[tuple[str, str]]) -> None:
             print(f"link {op} -> {ip}: {'ok' if r.returncode == 0 else r.stderr.strip()}", flush=True)
 
 
+SETTINGS_PATH = os.path.expanduser("~/.pi-headset/settings.json")
+
+
+def apply_volumes(phone: str, headset: str) -> None:
+    """Применить сохранённые в приложении громкости к SCO-узлам (far=наушники, near=усиление в звонок)."""
+    try:
+        with open(SETTINGS_PATH, encoding="utf-8") as fh:
+            st = json.load(fh)
+    except Exception:  # noqa: BLE001
+        return
+    targets = [("far", headset, st.get("far", 1.0)), ("near", phone, st.get("near", 1.0))]
+    for kind, node, val in targets:
+        try:
+            r = subprocess.run(["pactl", "set-sink-volume", node, f"{int(round(float(val) * 100))}%"],
+                               capture_output=True, text=True, timeout=5)
+            print(f"volume {kind} {node} -> {val}: {'ok' if r.returncode == 0 else r.stderr.strip()}",
+                  flush=True)
+        except Exception as e:  # noqa: BLE001
+            print("volume error:", e, flush=True)
+
+
 def main() -> None:
+    global _vol_applied
     c = conf()
     phone, headset = c["PHONE_MAC"], c["HEADSET_MAC"]
     poll = float(c["BRIDGE_POLL"] or 1)
@@ -117,6 +140,12 @@ def main() -> None:
                 ex = connected_links()
                 link(p["src"], h["sink"], ex)   # голос собеседника -> наушники
                 link(h["src"], p["sink"], ex)   # микрофон наушников -> в звонок
+                key = (p.get("sink"), h.get("sink"))
+                if key != _vol_applied:
+                    apply_volumes(p.get("sink", ""), h.get("sink", ""))
+                    _vol_applied = key
+            else:
+                _vol_applied = None
         except Exception as e:  # noqa: BLE001 — мост не должен падать
             print("bt-bridge error:", e, flush=True)
         time.sleep(poll)

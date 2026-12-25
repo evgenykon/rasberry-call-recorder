@@ -20,5 +20,9 @@ SAMPLE_RATE=48000
 PW_WAIT=8
 PW_LATENCY=20ms
 
+# усиление каналов при сведении в стерео (микрофон наушников обычно тише линии)
+FAR_GAIN=1
+NEAR_GAIN=4
+
 # Имя UDC OTG-контроллера USB-C (Pi 4B: fe980000.usb) — для USB-режима
 UDC=fe980000.usb

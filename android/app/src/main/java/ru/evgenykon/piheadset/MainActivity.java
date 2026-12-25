@@ -53,6 +53,9 @@ public class MainActivity extends Activity {
     private TextView btText;
     private TextView bigState;
     private Button refreshBtn, logsBtn;
+    private android.widget.SeekBar farVol, nearVol;
+    private TextView farVolLabel, nearVolLabel;
+    private CheckBox filtersChk;
     private CheckBox autoRec;
     private ListView list;
 
@@ -80,6 +83,12 @@ public class MainActivity extends Activity {
         bigState = findViewById(R.id.bigState);
         refreshBtn = findViewById(R.id.refreshBtn);
         logsBtn = findViewById(R.id.logsBtn);
+        farVol = findViewById(R.id.farVol);
+        nearVol = findViewById(R.id.nearVol);
+        farVolLabel = findViewById(R.id.farVolLabel);
+        nearVolLabel = findViewById(R.id.nearVolLabel);
+        filtersChk = findViewById(R.id.filtersChk);
+        setupAudioUi();
         autoRec = findViewById(R.id.autoRec);
         list = findViewById(R.id.list);
 
@@ -353,6 +362,55 @@ public class MainActivity extends Activity {
     private static String fmt(double sec) {
         int t = (int) Math.round(sec);
         return String.format(Locale.US, "%d:%02d", t / 60, t % 60);
+    }
+
+    // ------------------------------------------------------------------ audio controls
+
+    private void setupAudioUi() {
+        farVolLabel.setText(getString(R.string.vol_far, 100));
+        nearVolLabel.setText(getString(R.string.vol_near, 100));
+        farVol.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                farVolLabel.setText(getString(R.string.vol_far, p));
+                if (fromUser) sendVolume("far", p);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar sb) { }
+        });
+        nearVol.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                nearVolLabel.setText(getString(R.string.vol_near, p));
+                if (fromUser) sendVolume("near", p);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar sb) { }
+        });
+        filtersChk.setOnCheckedChangeListener((b, checked) -> {
+            if (!b.isPressed()) return;   // только действия пользователя
+            call("/audio/filters?on=" + (checked ? "1" : "0"), "POST", (o, err) -> { });
+        });
+        loadAudio();
+    }
+
+    private void loadAudio() {
+        call("/audio", "GET", (o, err) -> {
+            if (o == null) return;
+            int f = (int) Math.round(o.optDouble("far", 1.0) * 100);
+            int n = (int) Math.round(o.optDouble("near", 1.0) * 100);
+            farVol.setProgress(Math.max(0, Math.min(200, f)));
+            nearVol.setProgress(Math.max(0, Math.min(200, n)));
+            filtersChk.setChecked(o.optBoolean("filters", true));
+        });
+    }
+
+    private void sendVolume(String side, int percent) {
+        call("/audio/set?side=" + side + "&value=" + (percent / 100.0), "POST", (o, err) -> {
+            if (err != null) return;
+            if (o != null && o.optBoolean("ok", false) && !o.optBoolean("applied", false)) {
+                // узел появится во время звонка — значение применится по его началу
+                statusText.setText("громкость " + side + " сохранена (применится при звонке)");
+            }
+        });
     }
 
     // ------------------------------------------------------------------ bluetooth

@@ -122,6 +122,44 @@
             android:text="@string/call" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/farVolLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="@string/vol_far"
+        android:textColor="#FFCCCCCC"
+        android:textSize="13sp" />
+
+    <SeekBar
+        android:id="@+id/farVol"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="200"
+        android:progress="100" />
+
+    <TextView
+        android:id="@+id/nearVolLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/vol_near"
+        android:textColor="#FFCCCCCC"
+        android:textSize="13sp" />
+
+    <SeekBar
+        android:id="@+id/nearVol"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="200"
+        android:progress="100" />
+
+    <CheckBox
+        android:id="@+id/filtersChk"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/filters_on"
+        android:textColor="#FFDDDDDD" />
+
     <CheckBox
         android:id="@+id/autoRec"
         android:layout_width="match_parent"

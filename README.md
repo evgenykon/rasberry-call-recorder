@@ -78,6 +78,10 @@ SAMPLE_RATE=48000
 | POST | `/bt/connect?mac=` | pair (если не сопряжено) → trust → connect |
 | POST | `/bt/disconnect?mac=` | отключить устройство |
 | POST | `/bt/forget?mac=` | удалить сопряжение |
+| GET | `/audio` | громкости `far`/`near`, флаг `filters`, найденные PipeWire-узлы |
+| POST | `/audio/set?side=far\|near&value=0..2` | `far` — громкость наушников (pactl set-sink-volume), `near` — усиление микрофона в звонок |
+| POST | `/audio/filters?on=0\|1` | при сведении: срез низа + шумоподавление (afftdn) + выравнивание громкости (dynaudnorm) |
+| GET | `/log?lines=150` | последние строки журнала сервисов (recorderd, bt-bridge, bt-agent, bluetooth) |
 | GET | `/recordings` | список файлов |
 | GET | `/recordings/<file>` | отдать WAV (поддерживает Range) |
 | DELETE | `/recordings/<file>` | удалить запись |

@@ -17,5 +17,8 @@
     <string name="idle_auto_off">Автозапись выключена</string>
     <string name="no_link">Нет связи с Pi</string>
     <string name="recording_now">● ИДЁТ ЗАПИСЬ</string>
+    <string name="vol_far">Громкость собеседника в наушниках: 100%%</string>
+    <string name="vol_near">Усиление микрофона (в звонок и в запись): 100%%</string>
+    <string name="filters_on">Фильтры: шумоподавление, срез низа, выравнивание громкости</string>
     <string name="bt_checking">Bluetooth: …</string>
 </resources>
