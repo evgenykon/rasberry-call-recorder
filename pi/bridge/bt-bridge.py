@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""bt-bridge — мост между двумя Bluetooth HFP-соединениями на Pi.
+
+    телефон (AG)  ──SCO──► Pit (HF)  ──► bluez_input.<phone>  ──► bluez_output.<headset> (наушники)
+    наушники (HF) ──SCO──► Pi (AG)   ──► bluez_input.<headset> ──► bluez_output.<phone>  (в звонок)
+
+Пока идёт звонок, PipeWire создаёт SCO-узлы для телефонной линии
+(factory api.bluez5.sco.source / api.bluez5.sco.sink, адрес — MAC телефона).
+Скрипт раз в секунду смотрит pw-dump и, как только узлы появились, соединяет их
+с SCO-узлами наушников через pw-link.  Только stdlib + pw-dump/pw-link.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+
+CONF = os.environ.get("RECORDER_CONF", "/etc/pi-headset/recorder.conf")
+
+
+def conf() -> dict[str, str]:
+    out = {"PHONE_MAC": "", "HEADSET_MAC": "", "BRIDGE_POLL": "1"}
+    try:
+        with open(CONF, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip().upper() in out:
+                    out[k.strip().upper()] = v.strip().upper() if "MAC" in k else v.strip()
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def sco_nodes() -> dict[str, dict[str, str]]:
+    """{mac: {'src': node.name, 'sink': node.name}} по данным pw-dump."""
+    res: dict[str, dict[str, str]] = {}
+    try:
+        raw = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5).stdout
+        dump = json.loads(raw) if raw.strip() else []
+    except Exception:
+        return res
+    for o in dump:
+        if o.get("type") != "PipeWire:Interface:Node":
+            continue
+        p = (o.get("info") or {}).get("props") or {}
+        mac = p.get("api.bluez5.address")
+        fac = p.get("factory.name")
+        name = p.get("node.name")
+        if not mac or not name:
+            continue
+        d = res.setdefault(mac.upper(), {})
+        if fac == "api.bluez5.sco.source":
+            d["src"] = name
+        elif fac == "api.bluez5.sco.sink":
+            d["sink"] = name
+    return res
+
+
+def ports(node: str, direction: str) -> list[str]:
+    """Список порт-имён узла: direction = 'out' (источник) | 'in' (приёмник)."""
+    flag = "-o" if direction == "out" else "-i"
+    try:
+        raw = subprocess.run(["pw-link", flag], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return []
+    out = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if line.startswith(node + ":"):
+            out.append(line)
+    return out
+
+
+def connected_links() -> set[tuple[str, str]]:
+    try:
+        raw = subprocess.run(["pw-link", "-l"], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return set()
+    links: set[tuple[str, str]] = set()
+    cur = None
+    for line in raw.splitlines():
+        s = line.strip()
+        if s.startswith("|->"):
+            if cur:
+                links.add((cur, s.split()[-1]))
+        elif s and not s.startswith("|<-") and ":" in s:
+            cur = s
+    return links
+
+
+def link(src_node: str, dst_node: str, existing: set[tuple[str, str]]) -> None:
+    for op in ports(src_node, "out"):
+        for ip in ports(dst_node, "in"):
+            if (op, ip) in existing:
+                continue
+            r = subprocess.run(["pw-link", op, ip], capture_output=True, text=True, timeout=5)
+            print(f"link {op} -> {ip}: {'ok' if r.returncode == 0 else r.stderr.strip()}", flush=True)
+
+
+def main() -> None:
+    c = conf()
+    phone, headset = c["PHONE_MAC"], c["HEADSET_MAC"]
+    poll = float(c["BRIDGE_POLL"] or 1)
+    print(f"bt-bridge: phone={phone or '?'} headset={headset or '?'}", flush=True)
+    if not phone or not headset:
+        print("bt-bridge: PHONE_MAC / HEADSET_MAC не заданы в конфиге — выхожу", flush=True)
+        return
+    while True:
+        try:
+            nodes = sco_nodes()
+            p, h = nodes.get(phone, {}), nodes.get(headset, {})
+            if p.get("src") and h.get("sink"):
+                ex = connected_links()
+                link(p["src"], h["sink"], ex)   # голос собеседника -> наушники
+                link(h["src"], p["sink"], ex)   # микрофон наушников -> в звонок
+        except Exception as e:  # noqa: BLE001 — мост не должен падать
+            print("bt-bridge error:", e, flush=True)
+        time.sleep(poll)
+
+
+if __name__ == "__main__":
+    main()

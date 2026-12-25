@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     private EditText urlEdit, numberEdit;
     private TextView statusText;
     private Button recBtn;
+    private TextView btText;
     private CheckBox autoRec;
     private ListView list;
 
@@ -75,6 +76,7 @@ public class MainActivity extends Activity {
         numberEdit = findViewById(R.id.numberEdit);
         statusText = findViewById(R.id.statusText);
         recBtn = findViewById(R.id.recBtn);
+        btText = findViewById(R.id.btText);
         autoRec = findViewById(R.id.autoRec);
         list = findViewById(R.id.list);
 
@@ -85,6 +87,7 @@ public class MainActivity extends Activity {
         autoRec.setChecked(prefs.getBoolean("auto", false));
 
         findViewById(R.id.saveBtn).setOnClickListener(v -> saveUrl());
+        findViewById(R.id.btBtn).setOnClickListener(v -> showBtDialog());
         recBtn.setOnClickListener(v -> toggleRecord());
         findViewById(R.id.callBtn).setOnClickListener(v -> dial());
         autoRec.setOnCheckedChangeListener((b, checked) -> {
@@ -208,6 +211,7 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        refreshBt();
         call("/status", "GET", (o, err) -> {
             if (err != null) {
                 statusText.setText("нет связи с Pi: " + err);
@@ -298,6 +302,118 @@ public class MainActivity extends Activity {
     private static String fmt(double sec) {
         int t = (int) Math.round(sec);
         return String.format(Locale.US, "%d:%02d", t / 60, t % 60);
+    }
+
+    // ------------------------------------------------------------------ bluetooth
+
+    private void refreshBt() {
+        call("/bt/status", "GET", (o, err) -> {
+            if (err != null || o == null) {
+                btText.setText("Bluetooth: нет связи");
+                return;
+            }
+            JSONObject ph = o.optJSONObject("phone");
+            JSONObject hs = o.optJSONObject("headset");
+            String s = "Тел: " + btName(ph) + (ph != null && ph.optBoolean("connected") ? " ✓" : " —")
+                    + " · Науш: " + btName(hs) + (hs != null && hs.optBoolean("connected") ? " ✓" : " —");
+            if (o.optBoolean("scanning")) s += " · идёт поиск…";
+            btText.setText(s);
+        });
+    }
+
+    private static String btName(JSONObject d) {
+        if (d == null) return "?";
+        String n = d.optString("name", "");
+        if (n.isEmpty()) n = d.optString("mac", "");
+        return n;
+    }
+
+    private void showBtDialog() {
+        call("/bt/status", "GET", (o, err) -> {
+            if (o == null) {
+                statusText.setText("ошибка Bluetooth: " + err);
+                return;
+            }
+            final JSONArray found = o.optJSONArray("found");
+            final JSONArray known = o.optJSONArray("devices");
+            final java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+            final java.util.ArrayList<String> macs = new java.util.ArrayList<>();
+            boolean scanning = o.optBoolean("scanning");
+            labels.add(scanning ? "⏳ Идёт поиск…" : "🔍 Поиск устройств");
+            macs.add("");
+            // сначала найденные, потом уже известные
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            for (JSONArray arr : new JSONArray[]{found, known}) {
+                if (arr == null) continue;
+                for (int k = 0; k < arr.length(); k++) {
+                    JSONObject d = arr.optJSONObject(k);
+                    if (d == null) continue;
+                    String mac = d.optString("mac", "");
+                    if (mac.isEmpty() || !seen.add(mac)) continue;
+                    String name = d.optString("name", mac);
+                    String role = d.optString("role", "");
+                    boolean conn = d.optBoolean("connected", false);
+                    boolean paired = d.optBoolean("paired", false);
+                    String tag = "phone".equals(role) ? " [телефон]" : "headset".equals(role) ? " [наушники]" : "";
+                    String st = conn ? " — подключено" : (paired ? " — отключено" : " — новое");
+                    labels.add(name + tag + st);
+                    macs.add(mac);
+                }
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Bluetooth")
+                    .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                        String mac = macs.get(which);
+                        if (mac.isEmpty()) startBtScan();
+                        else btAction(mac);
+                    })
+                    .setNegativeButton("Закрыть", null)
+                    .show();
+        });
+    }
+
+    private void startBtScan() {
+        call("/bt/scan", "POST", (o, err) -> {
+            statusText.setText("поиск Bluetooth-устройств…");
+            waitScan();
+        });
+    }
+
+    private void waitScan() {
+        if (!resumed) return;
+        call("/bt/status", "GET", (o, err) -> {
+            if (o != null && !o.optBoolean("scanning")) {
+                statusText.setText("поиск завершён");
+                showBtDialog();
+            } else {
+                ui.postDelayed(this::waitScan, 1500);
+            }
+        });
+    }
+
+    private void btAction(String mac) {
+        call("/bt/status", "GET", (o, err) -> {
+            boolean connected = false;
+            if (o != null) {
+                JSONArray devs = o.optJSONArray("devices");
+                if (devs != null) {
+                    for (int k = 0; k < devs.length(); k++) {
+                        JSONObject d = devs.optJSONObject(k);
+                        if (d != null && mac.equals(d.optString("mac"))) connected = d.optBoolean("connected");
+                    }
+                }
+            }
+            final boolean was = connected;
+            String path = (was ? "/bt/disconnect?mac=" : "/bt/connect?mac=") + Uri.encode(mac);
+            statusText.setText(was ? "отключаю…" : "подключаю… (до 25 с)");
+            call(path, "POST", (r, rerr) -> {
+                if (rerr != null) statusText.setText("ошибка: " + rerr);
+                else if (r != null && !r.optBoolean("ok", false)) statusText.setText("не удалось: " + r.optString("error", "?"));
+                else statusText.setText(was ? "отключено" : "подключено");
+                refresh();
+                refreshBt();
+            });
+        });
     }
 
     // ------------------------------------------------------------------ phone state (автозапись)

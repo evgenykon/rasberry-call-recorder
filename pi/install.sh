@@ -17,6 +17,11 @@ command -v ffmpeg  >/dev/null || NEED+=(ffmpeg)
 command -v python3 >/dev/null || NEED+=(python3)
 command -v rfkill  >/dev/null || NEED+=(rfkill)
 command -v adb     >/dev/null || NEED+=(android-tools-adb)
+# Bluetooth-режим: PipeWire + WirePlumber + bluez5 SPA-плагин + bt-agent (агент BlueZ)
+command -v pw-record >/dev/null || NEED+=(pipewire pipewire-bin pipewire-pulse pulseaudio-utils)
+command -v wireplumber >/dev/null || NEED+=(wireplumber)
+[ -d /usr/lib/aarch64-linux-gnu/spa-0.2/bluez5 ] || NEED+=(libspa-0.2-bluetooth)
+command -v bt-agent >/dev/null || NEED+=(bluez-tools)
 if [ ${#NEED[@]} -gt 0 ]; then
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${NEED[@]}"
@@ -40,6 +45,19 @@ chmod 644 /etc/systemd/system/recorderd.service
 mkdir -p "$TARGET_HOME/records"
 chown "$TARGET_USER:$TARGET_USER" "$TARGET_HOME/records"
 
+echo "== bt bridge + agent"
+install -m 755 "$HERE/bridge/bt-bridge.py" /opt/pi-headset/bt-bridge.py
+sed "s|@USER@|$TARGET_USER|g" "$HERE/systemd/bt-bridge.service.in" > /etc/systemd/system/bt-bridge.service
+install -m 644 "$HERE/systemd/bt-agent.service" /etc/systemd/system/bt-agent.service
+# WirePlumber: монитор BlueZ должен работать на headless Pi (seat никогда не "active")
+WPDIR="$TARGET_HOME/.config/wireplumber/wireplumber.conf.d"
+install -d -o "$TARGET_USER" -g "$TARGET_USER" "$WPDIR"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$HERE/wireplumber/51-bt-hf.conf" "$WPDIR/51-bt-hf.conf"
+# linger: PipeWire/WirePlumber должны жить без открытой сессии
+loginctl enable-linger "$TARGET_USER" || true
+sudo -u "$TARGET_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$TARGET_USER")" \
+  systemctl --user enable --now pipewire pipewire-pulse wireplumber 2>/dev/null || true
+
 echo "== boot config (dwc2 OTG peripheral)"
 if ! grep -q "^dtoverlay=dwc2,dr_mode=peripheral" "$BOOTCFG"; then
   cp "$BOOTCFG" "$BOOTCFG.bak.$(date +%s)"
@@ -53,14 +71,18 @@ fi
 
 echo "== services"
 systemctl daemon-reload
-systemctl enable usb-headset-gadget.service recorderd.service
+systemctl enable usb-headset-gadget.service recorderd.service bt-bridge.service bt-agent.service
 if [ "$REBOOT" = 0 ]; then
   systemctl restart usb-headset-gadget.service
 fi
-systemctl restart recorderd.service
+systemctl restart bt-agent.service bt-bridge.service recorderd.service
 
 echo
 echo "== done"
 echo "   gadget:  $(systemctl is-active usb-headset-gadget.service || true)  (UDC: $(ls /sys/class/udc 2>/dev/null | tr '\n' ' '))"
 echo "   recorderd: $(systemctl is-active recorderd.service || true)  port $(grep -E '^PORT=' /etc/pi-headset/recorder.conf | cut -d= -f2)"
+echo "   bt-agent:  $(systemctl is-active bt-agent.service || true)"
+echo "   bt-bridge: $(systemctl is-active bt-bridge.service || true)"
+grep -q '^PHONE_MAC=.' /etc/pi-headset/recorder.conf && grep -q '^HEADSET_MAC=.' /etc/pi-headset/recorder.conf || \
+  echo "   >>> впишите PHONE_MAC / HEADSET_MAC и FAR_DEV=pw:<MAC> / NEAR_DEV=pw:<MAC> в /etc/pi-headset/recorder.conf"
 [ "$REBOOT" = 1 ] && echo "   >>> reboot the Pi to activate the USB-C OTG peripheral mode"

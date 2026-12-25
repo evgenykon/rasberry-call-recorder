@@ -48,6 +48,29 @@
         android:textColor="#FF9E9E9E"
         android:textSize="14sp" />
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/btText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/bt_checking"
+            android:textColor="#FF9E9E9E"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/bt_button" />
+    </LinearLayout>
+
     <Button
         android:id="@+id/recBtn"
         android:layout_width="match_parent"

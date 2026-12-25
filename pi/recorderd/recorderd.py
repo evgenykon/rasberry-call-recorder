@@ -33,6 +33,12 @@ DEFAULTS = {
     "NEAR_CHANNELS": "1",
     "SAMPLE_RATE": "48000",
     "UDC": "fe980000.usb",
+    # Bluetooth-режим: FAR_DEV=pw:<MAC телефона>, NEAR_DEV=pw:<MAC наушников>
+    "PW_WAIT": "8",          # сколько ждать появления SCO-узла звонка, с
+    "PW_LATENCY": "20ms",
+    # Bluetooth (управление со стороны приложения)
+    "PHONE_MAC": "",
+    "HEADSET_MAC": "",
 }
 CONF_PATH = os.environ.get("RECORDER_CONF", "/etc/pi-headset/recorder.conf")
 CFG: dict[str, str] = dict(DEFAULTS)
@@ -80,9 +86,43 @@ def wav_duration(path: str) -> float | None:
         return None
 
 
-def _arecord(dev: str, channels: int, out: str) -> subprocess.Popen:
-    cmd = ["arecord", "-q", "-D", dev, "-f", "S16_LE", "-c", str(channels),
-           "-r", CFG["SAMPLE_RATE"], "-t", "wav", out]
+def _pw_dump() -> list:
+    try:
+        raw = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5).stdout
+        return json.loads(raw) if raw.strip() else []
+    except Exception:
+        return []
+
+
+def _resolve_pw_source(mac: str, timeout: float) -> str | None:
+    """SCO-source (api.bluez5.sco.source) для Bluetooth-адреса; ждёт появления узла."""
+    deadline = time.time() + timeout
+    while True:
+        for o in _pw_dump():
+            if o.get("type") != "PipeWire:Interface:Node":
+                continue
+            props = (o.get("info") or {}).get("props") or {}
+            if (props.get("api.bluez5.address") or "").upper() == mac.upper() \
+                    and props.get("factory.name") == "api.bluez5.sco.source":
+                return props.get("node.name")
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.5)
+
+
+def _capture(dev: str, channels: int, out: str) -> subprocess.Popen:
+    """Захват из ALSA-устройства или из PipeWire-узла: dev = ALSA-имя | pw:<MAC>."""
+    if dev.startswith("pw:"):
+        node = _resolve_pw_source(dev[3:], float(CFG["PW_WAIT"]))
+        if not node:
+            raise RuntimeError(
+                f"PipeWire-источник для {dev[3:]} не найден — нет активного звонка?")
+        cmd = ["pw-record", "--target", node, "--rate", CFG["SAMPLE_RATE"],
+               "--channels", str(channels), "--format", "s16",
+               "--latency", CFG["PW_LATENCY"], out]
+    else:
+        cmd = ["arecord", "-q", "-D", dev, "-f", "S16_LE", "-c", str(channels),
+               "-r", CFG["SAMPLE_RATE"], "-t", "wav", out]
     return subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
@@ -98,16 +138,25 @@ def start_recording(name: str | None = None) -> dict:
             name += ".wav"
         if not SAFE_NAME.match(name):
             return {"ok": False, "error": "bad name"}
+        if not CFG["FAR_DEV"]:
+            return {"ok": False, "error": "FAR_DEV не задан в /etc/pi-headset/recorder.conf"}
         tmp = os.path.join(CFG["RECORDS_DIR"], f".tmp-{ts}")
         os.makedirs(tmp, exist_ok=True)
         far = os.path.join(tmp, "far.wav")
         near = os.path.join(tmp, "near.wav")
         procs = []
-        p_far = _arecord(CFG["FAR_DEV"], int(CFG["FAR_CHANNELS"]), far)
-        procs.append(("far", p_far))
-        if CFG["NEAR_DEV"]:
-            p_near = _arecord(CFG["NEAR_DEV"], int(CFG["NEAR_CHANNELS"]), near)
-            procs.append(("near", p_near))
+        try:
+            p_far = _capture(CFG["FAR_DEV"], int(CFG["FAR_CHANNELS"]), far)
+            procs.append(("far", p_far))
+            if CFG["NEAR_DEV"]:
+                p_near = _capture(CFG["NEAR_DEV"], int(CFG["NEAR_CHANNELS"]), near)
+                procs.append(("near", p_near))
+        except RuntimeError as e:
+            for _, q in procs:
+                q.kill()
+            shutil.rmtree(tmp, ignore_errors=True)
+            STATE["error"] = str(e)
+            return {"ok": False, "error": STATE["error"]}
         time.sleep(0.4)
         for tag, p in procs:
             if p.poll() is not None:
@@ -199,6 +248,125 @@ def list_recordings() -> list[dict]:
         out.append({"name": fn, "size": st.st_size, "mtime": int(st.st_mtime),
                     "duration": wav_duration(p), "url": "/recordings/" + fn})
     return out
+
+
+# --------------------------------------------------------------------------- bluetooth
+
+BT: dict = {"scanning": False, "found": [], "error": None}
+
+
+def _bt(*args: str, timeout: float = 10) -> subprocess.CompletedProcess:
+    return subprocess.run(["bluetoothctl", *args], capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def bt_devices() -> list[dict]:
+    """Сопряжённые/известные устройства с их состоянием; role = phone|headset|''."""
+    out: list[dict] = []
+    try:
+        for line in _bt("devices").stdout.splitlines():
+            parts = line.split(" ", 2)
+            if len(parts) < 3 or parts[0] != "Device":
+                continue
+            mac, name = parts[1], parts[2]
+            info = _bt("info", mac).stdout
+            extra = ""
+            for ln in info.splitlines():
+                ln = ln.strip()
+                if ln.startswith("Icon:"):
+                    extra = ln.split(":", 1)[1].strip()
+            role = ""
+            if mac.upper() == CFG["PHONE_MAC"].upper():
+                role = "phone"
+            elif mac.upper() == CFG["HEADSET_MAC"].upper():
+                role = "headset"
+            out.append({"mac": mac, "name": name, "role": role, "icon": extra,
+                        "paired": "Paired: yes" in info,
+                        "connected": "Connected: yes" in info,
+                        "trusted": "Trusted: yes" in info})
+    except Exception as e:  # noqa: BLE001
+        BT["error"] = str(e)
+    return out
+
+
+def bt_status() -> dict:
+    devs = bt_devices()
+    phone = next((d for d in devs if d["mac"].upper() == CFG["PHONE_MAC"].upper()), None)
+    headset = next((d for d in devs if d["mac"].upper() == CFG["HEADSET_MAC"].upper()), None)
+    return {
+        "phone": {"mac": CFG["PHONE_MAC"],
+                  "name": phone["name"] if phone else "",
+                  "connected": bool(phone and phone["connected"]),
+                  "paired": bool(phone and phone["paired"])},
+        "headset": {"mac": CFG["HEADSET_MAC"],
+                    "name": headset["name"] if headset else "",
+                    "connected": bool(headset and headset["connected"]),
+                    "paired": bool(headset and headset["paired"])},
+        "devices": devs,
+        "scanning": BT["scanning"],
+        "found": BT["found"],
+        "error": BT["error"],
+    }
+
+
+def bt_scan_start(seconds: int = 10) -> dict:
+    if BT["scanning"]:
+        return {"ok": True, "scanning": True}
+    BT.update(scanning=True, found=[], error=None)
+
+    def job() -> None:
+        try:
+            _bt("--timeout", str(seconds), "scan", "on", timeout=seconds + 10)
+            BT["found"] = bt_devices()
+        except Exception as e:  # noqa: BLE001
+            BT["error"] = str(e)
+        finally:
+            BT["scanning"] = False
+
+    threading.Thread(target=job, daemon=True).start()
+    return {"ok": True, "scanning": True}
+
+
+def bt_connect(mac: str) -> dict:
+    """pair (если ещё не сопряжено) → trust → connect."""
+    if not re.match(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", mac):
+        return {"ok": False, "error": "bad mac"}
+    log: list[str] = []
+    try:
+        info = _bt("info", mac).stdout
+        if "Paired: yes" not in info:
+            r = _bt("pair", mac, timeout=25)
+            log.append(r.stdout.strip() + " " + r.stderr.strip())
+        _bt("trust", mac)
+        r = _bt("connect", mac, timeout=25)
+        log.append(r.stdout.strip() + " " + r.stderr.strip())
+        time.sleep(1.5)
+        ok = "Connected: yes" in _bt("info", mac).stdout
+        return {"ok": ok, "output": " ".join(x for x in log if x).strip(),
+                "error": None if ok else (" ".join(log).strip() or "connect failed")}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)}
+
+
+def bt_disconnect(mac: str) -> dict:
+    if not re.match(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", mac):
+        return {"ok": False, "error": "bad mac"}
+    try:
+        r = _bt("disconnect", mac, timeout=15)
+        return {"ok": "Connected: no" in _bt("info", mac).stdout,
+                "output": (r.stdout + r.stderr).strip()}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)}
+
+
+def bt_forget(mac: str) -> dict:
+    if not re.match(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", mac):
+        return {"ok": False, "error": "bad mac"}
+    try:
+        _bt("remove", mac, timeout=15)
+        return {"ok": True}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)}
 
 
 # --------------------------------------------------------------------------- ui
@@ -309,6 +477,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
         if p == "/status":
             return self._json(status())
+        if p == "/bt/status":
+            return self._json(bt_status())
         if p == "/recordings":
             return self._json(list_recordings())
         if p.startswith("/recordings/"):
@@ -326,6 +496,19 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/record/stop":
             r = stop_recording()
             return self._json(r, 200 if r["ok"] else 409)
+        q = parse_qs(u.query)
+        mac = q.get("mac", [""])[0]
+        if u.path == "/bt/scan":
+            return self._json(bt_scan_start())
+        if u.path == "/bt/connect":
+            r = bt_connect(mac)
+            return self._json(r, 200 if r["ok"] else 502)
+        if u.path == "/bt/disconnect":
+            r = bt_disconnect(mac)
+            return self._json(r, 200 if r["ok"] else 502)
+        if u.path == "/bt/forget":
+            r = bt_forget(mac)
+            return self._json(r, 200 if r["ok"] else 502)
         return self._json({"ok": False, "error": "not found"}, 404)
 
     def do_DELETE(self):  # noqa: N802

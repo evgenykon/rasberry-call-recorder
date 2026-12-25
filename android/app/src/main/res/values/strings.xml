@@ -10,4 +10,6 @@
     <string name="auto_record">Автозапись по звонку</string>
     <string name="recordings">Записи (тап — прослушать, долгий тап — удалить)</string>
     <string name="status_connecting">Подключение…</string>
+    <string name="bt_button">Bluetooth</string>
+    <string name="bt_checking">Bluetooth: …</string>
 </resources>

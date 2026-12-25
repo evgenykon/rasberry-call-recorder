@@ -2,17 +2,23 @@
 PORT=8081
 RECORDS_DIR=/home/@USER@/records
 
-# Куда телефон (UAC2-гаджет) отдаёт голос собеседника: ALSA card name UAC2Gadget
-FAR_DEV=hw:CARD=UAC2Gadget,DEV=0
-FAR_CHANNELS=2
+# --- Bluetooth-режим: Pi = HFP-гарнитура для телефона и шлюз для наушников ---
+# MAC-адреса вводятся только здесь (в репозиторий не попадают), формат AA:BB:CC:DD:EE:FF
+PHONE_MAC=00:00:00:00:00:00
+HEADSET_MAC=11:11:11:11:11:11
 
-# Микрофон гарнитуры. Для USB-звуковой карты — hw:CARD=<имя>,DEV=0;
-# для Bluetooth HFP (PipeWire) — узел PipeWire/ALSA, например plughw:CARD=bluez_source...,DEV=0
-# или оставьте default (системный источник по умолчанию).
-NEAR_DEV=default
+# Источники записи:
+#   pw:<MAC>          — SCO-узел PipeWire (голос звонка: телефон / микрофон наушников)
+#   hw:CARD=...,DEV=0 — обычное ALSA-устройство (UAC2-гаджет, USB-звук)
+FAR_DEV=pw:00:00:00:00:00:00  # MAC телефона, напр. pw:AA:BB:CC:DD:EE:FF
+FAR_CHANNELS=1
+NEAR_DEV=pw:11:11:11:11:11:11  # MAC наушников, напр. pw:AA:BB:CC:DD:EE:FF
 NEAR_CHANNELS=1
-
 SAMPLE_RATE=48000
 
-# Имя UDC OTG-контроллера USB-C (Pi 4B: fe980000.usb)
+# Сколько секунд ждать появления SCO-узла после старта записи; латентность pw-record
+PW_WAIT=8
+PW_LATENCY=20ms
+
+# Имя UDC OTG-контроллера USB-C (Pi 4B: fe980000.usb) — для USB-режима
 UDC=fe980000.usb

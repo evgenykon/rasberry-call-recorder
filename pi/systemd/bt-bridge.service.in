@@ -1,0 +1,13 @@
+[Unit]
+Description=BT HFP bridge: phone SCO <-> headset SCO (PipeWire)
+After=bluetooth.service sound.target
+
+[Service]
+User=@USER@
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+ExecStart=/usr/bin/python3 /opt/pi-headset/bt-bridge.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
