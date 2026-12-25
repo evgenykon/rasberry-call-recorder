@@ -40,6 +40,10 @@ DEFAULTS = {
     # усиление каналов при сведении (микрофон наушников обычно тихий)
     "FAR_GAIN": "1",
     "NEAR_GAIN": "2",
+    # длинные записи: сегмент (сек), авто-перезапуск захвата при обрыве SCO, выравнивание дрейфа
+    "SEGMENT_SECONDS": "600",
+    "DRIFT_FIX": "1",
+    "DRIFT_MIN_SECONDS": "120",   # короче — разница длительностей это просто разный старт захвата
     # Bluetooth (управление со стороны приложения)
     "PHONE_MAC": "",
     "HEADSET_MAC": "",
@@ -70,7 +74,8 @@ def load_config(path: str = CONF_PATH) -> None:
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.wav$")
 L = threading.Lock()
 STATE: dict = {"recording": False, "file": None, "started": None, "tmpdir": None,
-               "procs": [], "error": None}
+               "procs": {}, "recs": {"far": [], "near": []}, "seg": 0, "seg_started": 0.0,
+               "drift": None, "error": None}
 
 
 def gadget_attached() -> bool:
@@ -114,10 +119,10 @@ def _resolve_pw_source(mac: str, timeout: float) -> str | None:
         time.sleep(0.5)
 
 
-def _capture(dev: str, channels: int, out: str) -> subprocess.Popen:
+def _capture(dev: str, channels: int, out: str, wait: float | None = None) -> subprocess.Popen:
     """Захват из ALSA-устройства или из PipeWire-узла: dev = ALSA-имя | pw:<MAC>."""
     if dev.startswith("pw:"):
-        node = _resolve_pw_source(dev[3:], float(CFG["PW_WAIT"]))
+        node = _resolve_pw_source(dev[3:], float(CFG["PW_WAIT"]) if wait is None else wait)
         if not node:
             raise RuntimeError(
                 f"PipeWire-источник для {dev[3:]} не найден — нет активного звонка?")
@@ -129,6 +134,81 @@ def _capture(dev: str, channels: int, out: str) -> subprocess.Popen:
                "-r", CFG["SAMPLE_RATE"], "-t", "wav", out]
     return subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+
+def _channels(kind: str) -> int:
+    return int(CFG["FAR_CHANNELS"] if kind == "far" else CFG["NEAR_CHANNELS"])
+
+
+def _spec(kind: str) -> str:
+    return CFG["FAR_DEV"] if kind == "far" else CFG["NEAR_DEV"]
+
+
+def _spawn(kind: str, wait: float | None = None) -> bool:
+    """(Пере)запуск захвата канала в новый файл текущего сегмента."""
+    spec = _spec(kind)
+    if not spec or not STATE["tmpdir"]:
+        return False
+    path = os.path.join(STATE["tmpdir"],
+                        f"s{STATE['seg']:03d}-{kind}-{len(STATE['recs'][kind]):02d}.wav")
+    try:
+        proc = _capture(spec, _channels(kind), path, wait)
+    except RuntimeError as e:
+        STATE["error"] = str(e)
+        return False
+    STATE["procs"][kind] = proc
+    STATE["recs"][kind].append(path)
+    return True
+
+
+def _stop_channel(kind: str) -> None:
+    """SIGINT -> процесс корректно дописывает WAV-заголовок; ждём завершения."""
+    proc = STATE["procs"].get(kind)
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.send_signal(signal.SIGINT)
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    STATE["procs"][kind] = None
+
+
+def _watchdog() -> None:
+    """Следит за захватом: ротация сегмента по SEGMENT_SECONDS и перезапуск
+    канала, если его процесс умер (например, при обрыве/пересоздании SCO-узла)."""
+    while True:
+        time.sleep(1.0)
+        with L:
+            if not STATE["recording"]:
+                return
+            try:
+                seg_len = float(CFG["SEGMENT_SECONDS"])
+                if seg_len > 0 and time.time() - STATE["seg_started"] >= seg_len:
+                    for kind in ("far", "near"):
+                        if STATE["procs"].get(kind) is not None:
+                            _stop_channel(kind)
+                            _spawn(kind, wait=0)
+                    STATE["seg"] += 1
+                    STATE["seg_started"] = time.time()
+                    print(f"watchdog: new segment #{STATE['seg']}", flush=True)
+                    continue
+                for kind in ("far", "near"):
+                    if not _spec(kind):
+                        continue
+                    proc = STATE["procs"].get(kind)
+                    if proc is not None and proc.poll() is None:
+                        continue
+                    if proc is not None:
+                        STATE["procs"][kind] = None
+                        STATE["error"] = f"{kind} capture stopped, restarting"
+                        print(f"watchdog: {kind} capture died, restarting", flush=True)
+                    if _spawn(kind, wait=0):
+                        STATE["error"] = None
+            except Exception as e:  # noqa: BLE001 — сторож не должен падать
+                print("watchdog error:", e, flush=True)
 
 
 def start_recording(name: str | None = None) -> dict:
@@ -146,64 +226,83 @@ def start_recording(name: str | None = None) -> dict:
             return {"ok": False, "error": "FAR_DEV не задан в /etc/pi-headset/recorder.conf"}
         tmp = os.path.join(CFG["RECORDS_DIR"], f".tmp-{ts}")
         os.makedirs(tmp, exist_ok=True)
-        far = os.path.join(tmp, "far.wav")
-        near = os.path.join(tmp, "near.wav")
-        procs = []
-        try:
-            p_far = _capture(CFG["FAR_DEV"], int(CFG["FAR_CHANNELS"]), far)
-            procs.append(("far", p_far))
-            if CFG["NEAR_DEV"]:
-                p_near = _capture(CFG["NEAR_DEV"], int(CFG["NEAR_CHANNELS"]), near)
-                procs.append(("near", p_near))
-        except RuntimeError as e:
-            for _, q in procs:
-                q.kill()
-            shutil.rmtree(tmp, ignore_errors=True)
-            STATE["error"] = str(e)
-            return {"ok": False, "error": STATE["error"]}
-        time.sleep(0.4)
-        for tag, p in procs:
-            if p.poll() is not None:
-                err = p.stderr.read().decode("utf-8", "replace").strip() if p.stderr else ""
-                for _, q in procs:
-                    q.kill()
-                shutil.rmtree(tmp, ignore_errors=True)
-                STATE["error"] = f"{tag}: {err or 'arecord exited'}"
-                return {"ok": False, "error": STATE["error"]}
         STATE.update(recording=True, file=name, started=time.time(), tmpdir=tmp,
-                     procs=procs, error=None)
+                     procs={"far": None, "near": None}, recs={"far": [], "near": []},
+                     seg=0, seg_started=time.time(), drift=None, error=None)
+        if not _spawn("far", wait=float(CFG["PW_WAIT"])):
+            err = STATE["error"] or "far capture failed"
+            STATE.update(recording=False, tmpdir=None, procs={"far": None, "near": None})
+            shutil.rmtree(tmp, ignore_errors=True)
+            return {"ok": False, "error": err}
+        if CFG["NEAR_DEV"]:
+            _spawn("near", wait=float(CFG["PW_WAIT"]))   # не вышло — сторож подхватит
+        time.sleep(0.4)
+        p_far = STATE["procs"].get("far")
+        if p_far is not None and p_far.poll() is not None:
+            err = p_far.stderr.read().decode("utf-8", "replace").strip() if p_far.stderr else ""
+            for kind in ("far", "near"):
+                _stop_channel(kind)
+            shutil.rmtree(tmp, ignore_errors=True)
+            STATE.update(recording=False, tmpdir=None, procs={"far": None, "near": None})
+            STATE["error"] = "far: " + (err or "capture exited")
+            return {"ok": False, "error": STATE["error"]}
+        threading.Thread(target=_watchdog, daemon=True).start()
         return {"ok": True, "file": name}
 
 
-def _stop_procs(procs) -> None:
-    for _, p in procs:
-        if p.poll() is None:
-            try:
-                p.send_signal(signal.SIGINT)  # arecord корректно дописывает WAV-заголовок
-            except OSError:
-                pass
-    deadline = time.time() + 3
-    for _, p in procs:
+def _concat_wavs(files: list[str], out: str) -> bool:
+    """Склеивает WAV-сегменты одного канала в один файл (через stdlib wave)."""
+    files = [f for f in files if os.path.exists(f) and os.path.getsize(f) > 44]
+    if not files:
+        return False
+    if len(files) == 1:
         try:
-            p.wait(timeout=max(0.1, deadline - time.time()))
-        except subprocess.TimeoutExpired:
-            p.kill()
+            shutil.copyfile(files[0], out)
+            return True
+        except OSError:
+            return False
+    try:
+        params = None
+        with wave.open(out, "wb") as wout:
+            for f in files:
+                try:
+                    with wave.open(f, "rb") as w:
+                        cur = (w.getnchannels(), w.getsampwidth(), w.getframerate())
+                        if params is None:
+                            params = cur
+                            wout.setnchannels(cur[0])
+                            wout.setsampwidth(cur[1])
+                            wout.setframerate(cur[2])
+                        elif cur != params:
+                            print(f"concat: skip {f} (format {cur} != {params})", flush=True)
+                            continue
+                        while True:
+                            chunk = w.readframes(65536)
+                            if not chunk:
+                                break
+                            wout.writeframes(chunk)
+                except Exception as e:  # noqa: BLE001 — битый сегмент пропускаем
+                    print("concat error:", f, e, flush=True)
+        return os.path.getsize(out) > 44
+    except Exception as e:  # noqa: BLE001
+        print("concat failed:", e, flush=True)
+        return False
 
 
 def stop_recording() -> dict:
     with L:
         if not STATE["recording"]:
             return {"ok": False, "error": "not recording"}
-        procs = STATE["procs"]
         tmp = STATE["tmpdir"]
         name = STATE["file"]
-        _stop_procs(procs)
-        STATE.update(recording=False, procs=[])
+        STATE["recording"] = False           # сторож выйдет на следующем тике
+        for kind in ("far", "near"):
+            _stop_channel(kind)
         out = os.path.join(CFG["RECORDS_DIR"], name)
         far = os.path.join(tmp, "far.wav")
         near = os.path.join(tmp, "near.wav")
-        have_far = os.path.getsize(far) > 44 if os.path.exists(far) else False
-        have_near = os.path.getsize(near) > 44 if os.path.exists(near) else False
+        have_far = _concat_wavs(list(STATE["recs"]["far"]), far)
+        have_near = _concat_wavs(list(STATE["recs"]["near"]), near)
         far_gain = float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far", 1.0))
         near_gain = float(CFG["NEAR_GAIN"]) * float(SETTINGS.get("near", 1.0))
         filt = bool(SETTINGS.get("filters", True))
@@ -211,6 +310,18 @@ def stop_recording() -> dict:
         near_chain = ("highpass=f=90,afftdn=nr=10:nf=-45,dynaudnorm=f=250:g=5"
                       if filt else "anull")
         lim = "alimiter=limit=0.97:attack=5:release=50:level=disabled"
+        drift = None
+        if have_far and have_near and CFG["DRIFT_FIX"] not in ("0", "false", "off"):
+            df, dn = wav_duration(far) or 0, wav_duration(near) or 0
+            drift_min = float(CFG.get("DRIFT_MIN_SECONDS", "120"))
+            if df > 0 and dn > 0 and max(df, dn) >= drift_min and abs(df - dn) > 0.05:
+                if df > dn:
+                    far_chain = f"atempo={df / dn:.6f}," + far_chain
+                    drift = round(df - dn, 3)
+                else:
+                    near_chain = f"atempo={dn / df:.6f}," + near_chain
+                    drift = round(dn - df, 3)
+                print(f"drift fix: far={df:.3f}s near={dn:.3f}s diff={drift}s", flush=True)
         if have_far and have_near:
             vf = (f"[0:a]pan=mono|c0=c0,{far_chain},volume={far_gain:.2f},{lim}[l];"
                   f"[1:a]pan=mono|c0=c0,{near_chain},volume={near_gain:.2f},{lim}[r];"
@@ -219,21 +330,22 @@ def stop_recording() -> dict:
                    "-i", far, "-i", near, "-filter_complex", vf, "-map", "[a]",
                    "-ar", CFG["SAMPLE_RATE"], "-c:a", "pcm_s16le", out]
         elif have_far:
-            far_gain = float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far", 1.0))
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", far,
-                   "-af", f"volume={far_gain:.2f}",
+                   "-af", f"volume={far_gain:.2f},{lim}",
                    "-ac", "2", "-ar", CFG["SAMPLE_RATE"], "-c:a", "pcm_s16le", out]
         else:
             shutil.rmtree(tmp, ignore_errors=True)
-            STATE.update(file=None, started=None, tmpdir=None)
+            STATE.update(file=None, started=None, tmpdir=None, procs={"far": None, "near": None},
+                         recs={"far": [], "near": []})
             return {"ok": False, "error": "no audio captured"}
         r = subprocess.run(cmd, capture_output=True, text=True)
         shutil.rmtree(tmp, ignore_errors=True)
-        STATE.update(file=None, started=None, tmpdir=None)
+        STATE.update(file=None, started=None, tmpdir=None, procs={"far": None, "near": None},
+                     recs={"far": [], "near": []}, drift=drift)
         if r.returncode != 0:
             return {"ok": False, "error": r.stderr.strip() or "ffmpeg failed"}
         return {"ok": True, "file": name, "duration": wav_duration(out),
-                "url": "/recordings/" + name}
+                "drift": drift, "url": "/recordings/" + name}
 
 
 def disk_info() -> dict:
@@ -259,6 +371,8 @@ def status() -> dict:
             "sources": {"far": CFG["FAR_DEV"], "near": CFG["NEAR_DEV"]},
             "records_dir": CFG["RECORDS_DIR"],
             "disk": disk_info(),
+            "segment": STATE["seg"],
+            "drift": STATE["drift"],
             "error": STATE["error"],
         }
 

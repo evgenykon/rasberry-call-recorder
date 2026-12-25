@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private TextView farVolLabel, nearVolLabel;
     private CheckBox filtersChk;
     private TextView diskText;
+    private android.view.View urlRow;
     private CheckBox autoRec;
     private ListView list;
 
@@ -90,6 +91,7 @@ public class MainActivity extends Activity {
         nearVolLabel = findViewById(R.id.nearVolLabel);
         filtersChk = findViewById(R.id.filtersChk);
         diskText = findViewById(R.id.diskText);
+        urlRow = findViewById(R.id.urlRow);
         setupAudioUi();
         autoRec = findViewById(R.id.autoRec);
         list = findViewById(R.id.list);
@@ -98,6 +100,10 @@ public class MainActivity extends Activity {
         list.setAdapter(adapter);
 
         urlEdit.setText(prefs.getString("url", ""));
+        // если адрес уже сохранён — поле ввода не показываем (тап по строке «сервер …» вернёт его)
+        urlRow.setVisibility(prefs.getString("url", "").isEmpty() ? android.view.View.VISIBLE : android.view.View.GONE);
+        statusText.setOnClickListener(v -> urlRow.setVisibility(
+                urlRow.getVisibility() == android.view.View.GONE ? android.view.View.VISIBLE : android.view.View.GONE));
         autoRec.setChecked(prefs.getBoolean("auto", true));  // автозапись по умолчанию включена
         // адрес сохраняется на лету, даже если не нажимать OK
         urlEdit.addTextChangedListener(new android.text.TextWatcher() {
@@ -172,6 +178,7 @@ public class MainActivity extends Activity {
 
     private void saveUrl() {
         prefs.edit().putString("url", base()).apply();
+        if (!base().isEmpty()) urlRow.setVisibility(android.view.View.GONE);
         refresh();
         loadList();
     }
