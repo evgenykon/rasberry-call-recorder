@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=@USER@
 SupplementaryGroups=audio
-Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=XDG_RUNTIME_DIR=/run/user/@UID@
 ExecStart=/usr/bin/python3 /opt/pi-headset/recorderd.py
 Restart=on-failure
 RestartSec=2

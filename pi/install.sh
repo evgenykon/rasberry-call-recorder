@@ -40,14 +40,15 @@ if [ ! -f /etc/pi-headset/recorder.conf ]; then
   chmod 644 /etc/pi-headset/recorder.conf
   echo "   wrote /etc/pi-headset/recorder.conf"
 fi
-sed "s|@USER@|$TARGET_USER|g" "$HERE/systemd/recorderd.service.in" > /etc/systemd/system/recorderd.service
+TARGET_UID=$(id -u "$TARGET_USER")
+sed -e "s|@USER@|$TARGET_USER|g" -e "s|@UID@|$TARGET_UID|g" "$HERE/systemd/recorderd.service.in" > /etc/systemd/system/recorderd.service
 chmod 644 /etc/systemd/system/recorderd.service
 mkdir -p "$TARGET_HOME/records"
 chown "$TARGET_USER:$TARGET_USER" "$TARGET_HOME/records"
 
 echo "== bt bridge + agent"
 install -m 755 "$HERE/bridge/bt-bridge.py" /opt/pi-headset/bt-bridge.py
-sed "s|@USER@|$TARGET_USER|g" "$HERE/systemd/bt-bridge.service.in" > /etc/systemd/system/bt-bridge.service
+sed -e "s|@USER@|$TARGET_USER|g" -e "s|@UID@|$TARGET_UID|g" "$HERE/systemd/bt-bridge.service.in" > /etc/systemd/system/bt-bridge.service
 install -m 644 "$HERE/systemd/bt-agent.service" /etc/systemd/system/bt-agent.service
 # WirePlumber: монитор BlueZ должен работать на headless Pi (seat никогда не "active")
 WPDIR="$TARGET_HOME/.config/wireplumber/wireplumber.conf.d"
