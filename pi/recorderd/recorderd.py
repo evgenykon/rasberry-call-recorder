@@ -560,6 +560,7 @@ def bt_power(on: bool) -> dict:
 
 def bt_status() -> dict:
     devs = bt_devices()
+    cur = {d["mac"]: d for d in devs}
     phone = next((d for d in devs if d["mac"].upper() == CFG["PHONE_MAC"].upper()), None)
     headset = next((d for d in devs if d["mac"].upper() == CFG["HEADSET_MAC"].upper()), None)
     return {
@@ -574,7 +575,8 @@ def bt_status() -> dict:
                     "paired": bool(headset and headset["paired"])},
         "devices": devs,
         "scanning": BT["scanning"],
-        "found": BT["found"],
+        # найденные при скане записи могли устареть — подменяем актуальным состоянием
+        "found": [cur.get(f.get("mac"), f) for f in BT["found"]],
         "error": BT["error"],
     }
 
@@ -715,7 +717,7 @@ async function btRefresh(){
   document.getElementById('power').textContent=powered?'Выключить BT':'Включить BT';
   document.getElementById('power').className='btn'+(powered?' red':'');
   const seen={}; let h='';
-  for (const arr of [b.found||[], b.devices||[]]) for (const d of arr) {
+  for (const arr of [b.devices||[], b.found||[]]) for (const d of arr) {
     if (seen[d.mac]) continue; seen[d.mac]=1;
     const tag=d.role==='phone'?'телефон':(d.role==='headset'?'наушники':'');
     h+='<div class="item"><span>'+d.name+(tag?' <span class="sub">['+tag+']</span>':'')+'</span>'+
