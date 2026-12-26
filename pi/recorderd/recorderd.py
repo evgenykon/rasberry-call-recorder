@@ -391,6 +391,19 @@ def levels() -> dict:
     return out
 
 
+def split_recording() -> dict:
+    """Принудительное разделение: текущий файл сохраняется, запись продолжается в новый."""
+    with L:
+        if not STATE["recording"]:
+            return {"ok": False, "error": "not recording"}
+    r = stop_recording()
+    if not r.get("ok"):
+        return {"ok": False, "error": r.get("error", "finalize failed")}
+    s = start_recording(None)
+    return {"ok": bool(s.get("ok")), "saved": r.get("file"), "new": s.get("file"),
+            "duration": r.get("duration"), "error": s.get("error")}
+
+
 def disk_info() -> dict:
     """Свободное место под записи и оценка, сколько часов стерео-WAV ещё влезет."""
     try:
@@ -686,6 +699,7 @@ background:#3a3a40;margin-right:6px}.dot.on{background:#b6ff1a}.dot.rec{backgrou
 <h1>Pi Headset</h1>
 <div class="card"><div id="state">…</div><div id="st" class="sub" style="text-align:center;margin-top:6px"></div>
 <div class="row"><button class="btn" onclick="toggle()" id="rec">● Запись</button>
+<button class="btn" onclick="splitRec()" title="сохранить текущий файл и продолжить в новый">✂</button>
 <button class="btn dim" onclick="load()">↻</button></div></div>
 
 <h2>Bluetooth</h2>
@@ -749,6 +763,9 @@ async function btRefresh(){
 }
 async function toggle(){const r=rec?await api('/record/stop','POST'):await api('/record/start','POST');
  if(!r.ok&&r.error)alert(r.error); await refresh()}
+async function splitRec(){if(!rec){alert('запись не идёт');return}
+ if(!confirm('Разделить запись? Текущий файл сохранится, запись продолжится в новый.'))return;
+ const r=await api('/record/split','POST'); if(!r.ok&&r.error)alert(r.error); refresh(); load()}
 async function powerToggle(){ if(powered && !confirm('Выключить Bluetooth-адаптер? Звонки через Pi работать не будут.')) return;
  const r=await api('/bt/power?on='+(powered?0:1),'POST'); if(r.error) alert(r.error); btRefresh()}
 async function scan(){await api('/bt/scan','POST'); btRefresh()}
@@ -877,6 +894,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(r, 200 if r["ok"] else 409)
         if u.path == "/record/stop":
             r = stop_recording()
+            return self._json(r, 200 if r["ok"] else 409)
+        if u.path == "/record/split":
+            r = split_recording()
             return self._json(r, 200 if r["ok"] else 409)
         q = parse_qs(u.query)
         if u.path == "/audio/set":

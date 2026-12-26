@@ -125,6 +125,18 @@
                 android:textColor="#FFB6FF1A" />
 
             <Button
+                android:id="@+id/splitBtn"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/pill_bg"
+                android:minWidth="88dp"
+                android:minHeight="0dp"
+                android:text="✂"
+                android:textColor="#FFB6FF1A" />
+
+            <Button
                 android:id="@+id/btBtn"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"

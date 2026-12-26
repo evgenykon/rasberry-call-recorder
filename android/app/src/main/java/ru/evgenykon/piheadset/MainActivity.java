@@ -127,6 +127,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.btBtn).setOnClickListener(v -> showBtDialog());
         refreshBtn.setOnClickListener(v -> { refresh(); refreshBt(); loadList(); });
         findViewById(R.id.listRefreshBtn).setOnClickListener(v -> loadList());
+        findViewById(R.id.splitBtn).setOnClickListener(v -> confirmSplit());
         findViewById(R.id.callBtn).setOnClickListener(v -> dial());
         list.setOnItemClickListener((p, v, pos, id) -> {
             if (pos < names.size()) {
@@ -385,6 +386,25 @@ public class MainActivity extends Activity {
             if (names.isEmpty()) adapter.add("записей нет");
             adapter.notifyDataSetChanged();
         });
+    }
+
+    private void confirmSplit() {
+        if (!recording) {
+            statusText.setText("запись не идёт — делить нечего");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.split_title)
+                .setMessage(R.string.split_msg)
+                .setPositiveButton("Разделить", (d, w) -> call("/record/split", "POST", (o, err) -> {
+                    if (err != null) statusText.setText("ошибка: " + err);
+                    else if (o != null && !o.optBoolean("ok", false)) statusText.setText("ошибка: " + o.optString("error", "?"));
+                    else if (o != null) statusText.setText("сохранено: " + o.optString("saved", "") + " → новый: " + o.optString("new", ""));
+                    refresh();
+                    loadList();
+                }))
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void fileMenu(String name) {

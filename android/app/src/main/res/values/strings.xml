@@ -16,6 +16,8 @@
     <string name="bt_button">Bluetooth</string>
     <string name="refresh">↻</string>
     <string name="refresh_all">↻ обновить всё</string>
+    <string name="split_title">Разделить запись</string>
+    <string name="split_msg">Текущий файл будет сохранён, запись продолжится в новый файл.</string>
     <string name="refresh_list">↻ список</string>
     <string name="logs">Логи</string>
     <string name="wait_call">Ожидание звонка</string>
