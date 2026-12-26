@@ -40,9 +40,10 @@ DEFAULTS = {
     "PW_WAIT": "8",          # сколько ждать появления SCO-узла звонка, с
     "PW_LATENCY": "20ms",
     # усиление каналов при сведении (микрофон наушников обычно тихий)
-    # после перехода на CVSD (8 кГц) уровни микрофона/линии упали на ~20 дБ
+    # после перехода на CVSD (8 кГц) уровни микрофона/линии упали на ~20 дБ;
+    # near дополнительно нормализуется dynaudnorm после усиления
     "FAR_GAIN": "4",
-    "NEAR_GAIN": "24",
+    "NEAR_GAIN": "8",
     # длинные записи: сегмент (сек), авто-перезапуск захвата при обрыве SCO, выравнивание дрейфа
     "SEGMENT_SECONDS": "600",
     "DRIFT_FIX": "1",
@@ -336,8 +337,9 @@ def stop_recording() -> dict:
             parts_near.append("highpass=f=90")
         if SETTINGS.get("f_noise", True):
             parts_near.append("afftdn=nr=10:nf=-45")
-        if SETTINGS.get("f_level", True):
-            parts_near.append("dynaudnorm=f=250:g=5")
+        # выравнивание громкости — ПОСЛЕ усиления (иначе dynaudnorm нормализует, а
+        # следующий за ним множитель загоняет сигнал в клип -> треск)
+        dyn_part = "dynaudnorm=f=250:g=5," if SETTINGS.get("f_level", True) else ""
         far_chain = ",".join(parts_far) if parts_far else "anull"
         near_chain = ",".join(parts_near) if parts_near else "anull"
         lim = "alimiter=limit=0.97:attack=5:release=50:level=disabled"
@@ -355,7 +357,7 @@ def stop_recording() -> dict:
                 print(f"drift fix: far={df:.3f}s near={dn:.3f}s diff={drift}s", flush=True)
         if have_far and have_near:
             vf = (f"[0:a]pan=mono|c0=c0,{far_chain},volume={far_gain:.2f},{lim}[l];"
-                  f"[1:a]pan=mono|c0=c0,{near_chain},volume={near_gain:.2f},{lim}[r];"
+                  f"[1:a]pan=mono|c0=c0,{near_chain},volume={near_gain:.2f},{dyn_part}{lim}[r];"
                   "[l][r]amerge=inputs=2[a]")
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y",
                    "-i", far, "-i", near, "-filter_complex", vf, "-map", "[a]",
