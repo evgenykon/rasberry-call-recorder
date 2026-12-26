@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private static final int REQ_PERMS = 1;
 
     private EditText urlEdit, numberEdit;
+    private String callNumber = "";   // номер текущего звонка (для имени файла записи)
     private TextView statusText;
     private TextView btText;
     private TextView bigState;
@@ -357,6 +358,7 @@ public class MainActivity extends Activity {
 
     private void dial() {
         String n = numberEdit.getText().toString().trim();
+        callNumber = n;
         if (n.isEmpty()) return;
         Intent i = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(n)));
         if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
@@ -687,6 +689,7 @@ public class MainActivity extends Activity {
         phoneListener = new PhoneStateListener() {
             @Override
             public void onCallStateChanged(int state, String phoneNumber) {
+                if (phoneNumber != null && !phoneNumber.isEmpty()) callNumber = phoneNumber;
                 if (state == TelephonyManager.CALL_STATE_OFFHOOK) autoStart();
                 else if (state == TelephonyManager.CALL_STATE_IDLE) autoStop();
             }
@@ -700,7 +703,9 @@ public class MainActivity extends Activity {
         autoBusy = true;
         bigState.setText("Звонок — запускаю запись…");
         bigState.setTextColor(0xFFFF5252);
-        call("/record/start", "POST", (o, err) -> {
+        String n = callNumber == null ? "" : callNumber;
+        String url = "/record/start" + (n.isEmpty() ? "" : "?number=" + Uri.encode(n));
+        call(url, "POST", (o, err) -> {
             autoBusy = false;
             refresh();
         });
@@ -721,7 +726,7 @@ public class MainActivity extends Activity {
     private void requestPermissionsIfNeeded() {
         ArrayList<String> need = new ArrayList<>();
         for (String p : new String[]{Manifest.permission.READ_PHONE_STATE,
-                Manifest.permission.CALL_PHONE}) {
+                Manifest.permission.CALL_PHONE, Manifest.permission.READ_CALL_LOG}) {
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
         }
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), REQ_PERMS);

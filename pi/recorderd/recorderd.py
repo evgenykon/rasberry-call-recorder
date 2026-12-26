@@ -77,7 +77,8 @@ SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.wav$")
 L = threading.Lock()
 STATE: dict = {"recording": False, "file": None, "started": None, "tmpdir": None,
                "procs": {}, "recs": {"far": [], "near": []}, "seg": 0, "seg_started": 0.0,
-               "drift": None, "error": None}
+               "drift": None, "error": None,
+               "base": None, "part": 0, "number": None}
 
 
 def gadget_attached() -> bool:
@@ -213,13 +214,32 @@ def _watchdog() -> None:
                 print("watchdog error:", e, flush=True)
 
 
-def start_recording(name: str | None = None) -> dict:
+def _clean_number(number: str | None) -> str:
+    """Номер абонента для имени файла: только цифры (и ведущая 7/8/...), не длиннее 20 знаков."""
+    return re.sub(r"\D", "", number or "")[:20]
+
+
+def start_recording(name: str | None = None, number: str | None = None,
+                    base: str | None = None, part: int = 0) -> dict:
+    """start: без name — имя генерируется: rec-<дата-время>[-<номер>][-pN].wav.
+    base/part/number используются при разделении, чтобы продолжение шло под тем же
+    именем с номером части: rec-...-p1.wav, rec-...-p2.wav ..."""
     with L:
         if STATE["recording"]:
             return {"ok": False, "error": "already recording"}
         ts = time.strftime("%Y%m%d-%H%M%S")
+        num = _clean_number(number)
         if not name:
-            name = f"rec-{ts}.wav"
+            if not base:
+                base = f"rec-{ts}" + (f"-{num}" if num else "")
+            part = int(part or 0)
+            name = base + (f"-p{part}" if part else "") + ".wav"
+        else:
+            if not name.endswith(".wav"):
+                name += ".wav"
+            base = name[:-4]
+            part = 0
+            num = num or ""
         if not name.endswith(".wav"):
             name += ".wav"
         if not SAFE_NAME.match(name):
@@ -230,7 +250,8 @@ def start_recording(name: str | None = None) -> dict:
         os.makedirs(tmp, exist_ok=True)
         STATE.update(recording=True, file=name, started=time.time(), tmpdir=tmp,
                      procs={"far": None, "near": None}, recs={"far": [], "near": []},
-                     seg=0, seg_started=time.time(), drift=None, error=None)
+                     seg=0, seg_started=time.time(), drift=None, error=None,
+                     base=base, part=part, number=num or None)
         if not _spawn("far", wait=float(CFG["PW_WAIT"])):
             err = STATE["error"] or "far capture failed"
             STATE.update(recording=False, tmpdir=None, procs={"far": None, "near": None})
@@ -392,15 +413,33 @@ def levels() -> dict:
 
 
 def split_recording() -> dict:
-    """Принудительное разделение: текущий файл сохраняется, запись продолжается в новый."""
+    """Принудительное разделение: текущий файл сохраняется, запись продолжается в новый.
+
+    Имя сессии: rec-<дата-время>[-<номер>]; части: -p1, -p2, ... (без разделения — без -pN)."""
     with L:
         if not STATE["recording"]:
             return {"ok": False, "error": "not recording"}
+        base, part, number = STATE.get("base"), int(STATE.get("part") or 0), STATE.get("number")
     r = stop_recording()
     if not r.get("ok"):
         return {"ok": False, "error": r.get("error", "finalize failed")}
-    s = start_recording(None)
-    return {"ok": bool(s.get("ok")), "saved": r.get("file"), "new": s.get("file"),
+    saved = r.get("file") or ""
+    new_part = 0
+    if base:
+        rec_dir = CFG["RECORDS_DIR"]
+        if part == 0:
+            p1 = f"{base}-p1.wav"
+            try:
+                if saved and saved != p1:
+                    os.replace(os.path.join(rec_dir, saved), os.path.join(rec_dir, p1))
+                    saved = p1
+            except OSError as e:
+                print("split rename failed:", e, flush=True)
+            new_part = 2
+        else:
+            new_part = part + 1
+    s = start_recording(None, number=number, base=base, part=new_part)
+    return {"ok": bool(s.get("ok")), "saved": saved, "new": s.get("file"),
             "duration": r.get("duration"), "error": s.get("error")}
 
 
@@ -421,6 +460,8 @@ def status() -> dict:
         return {
             "recording": STATE["recording"],
             "file": STATE["file"],
+            "part": STATE.get("part") or 0,
+            "number": STATE.get("number"),
             "duration": round(time.time() - STATE["started"], 1) if STATE["started"] else None,
             "started": STATE["started"],
             "gadget_attached": gadget_attached(),
@@ -889,8 +930,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         u = urlparse(self.path)
         if u.path == "/record/start":
-            name = parse_qs(u.query).get("name", [None])[0]
-            r = start_recording(name)
+            qs = parse_qs(u.query)
+            r = start_recording(qs.get("name", [None])[0], number=qs.get("number", [None])[0])
             return self._json(r, 200 if r["ok"] else 409)
         if u.path == "/record/stop":
             r = stop_recording()
