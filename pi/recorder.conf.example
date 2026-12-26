@@ -12,7 +12,10 @@ HEADSET_MAC=11:11:11:11:11:11
 #   hw:CARD=...,DEV=0 — обычное ALSA-устройство (UAC2-гаджет, USB-звук)
 FAR_DEV=pw:00:00:00:00:00:00  # MAC телефона, напр. pw:AA:BB:CC:DD:EE:FF
 FAR_CHANNELS=1
-NEAR_DEV=pw:11:11:11:11:11:11  # MAC наушников, напр. pw:AA:BB:CC:DD:EE:FF
+# Вариант «терминал в браузере» (callterm, см. README): микрофон приходит в ALSA Loopback
+# (callterm пишет в hw:0,0,5), recorderd читает парный capture-сабдевайс hw:0,1,5.
+# Вариант «Bluetooth-гарнитура»: NEAR_DEV=pw:<HEADSET_MAC>
+NEAR_DEV=hw:0,1,5
 NEAR_CHANNELS=1
 SAMPLE_RATE=48000
 

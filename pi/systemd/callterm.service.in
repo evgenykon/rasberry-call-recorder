@@ -1,0 +1,15 @@
+[Unit]
+Description=Pi Headset web terminal (browser mic/speaker for the call)
+After=pipewire.service wireplumber.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Environment=XDG_RUNTIME_DIR=/run/user/@UID@
+ExecStart=/usr/bin/python3 /opt/pi-headset/callterm.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

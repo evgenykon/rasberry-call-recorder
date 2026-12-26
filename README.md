@@ -138,6 +138,33 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 `android/local.properties` (путь к SDK) — локальный, в репозиторий не входит (`.gitignore`).
 
+## Терминал в браузере (MacBook вместо Bluetooth-гарнитуры) — рабочая схема
+
+Два SCO-линка на одном контроллере Pi (телефон + наушники) оказались нежизнеспособны:
+SPA-декодер mSBC срывается (`decode failed: -3` → провалы), CVSD шумит и тише на 20 дБ,
+а в пределе контроллер BCM43455 падает с `hardware error 0x00` и адаптер выключается.
+
+Поэтому микрофон и динамик — это браузер (Mac), а Pi держит **один** SCO-линк — с телефоном
+(mSBC 16 кГц, канал абонента чист):
+
+```
+микрофон браузера --wss--> callterm --aplay--> ALSA Loopback hw:0,0,5 --arecord(recorderd, NEAR_DEV=hw:0,1,5)--> near-канал
+микрофон браузера --wss--> callterm --pw-cat --playback--> bluez_output.<PHONE>.1 (в линию абоненту)
+bluez_input.<PHONE>.0 --pw-record--> callterm --wss--> динамики браузера
+```
+
+- `pi/term/callterm.py` + `callterm.html` — TLS-сервер на `:8443` (самоподписанный сертификат
+  `/etc/pi-headset/term.{crt,key}`), страница на `/`, аудио — WebSocket `/ws` (PCM s16le 48 кГц моно, 20 мс).
+- systemd: `callterm.service` (от пользователя, с `XDG_RUNTIME_DIR`), `bt-bridge.service` отключается —
+  наушники по Bluetooth больше не участвуют.
+- `/etc/pi-headset/recorder.conf`: `NEAR_DEV=hw:0,1,5`, `FAR_DEV=pw:<PHONE_MAC>`.
+- WirePlumber: `bluez5.enable-msbc = true`, `pipewire-sco-tune.service`: 16000 / квант 160.
+
+Использование: открыть в Chrome/Safari `https://<ip-pi>:8443/`, принять предупреждение
+о самоподписанном сертификате, нажать «▶ Включить микрофон» и разрешить доступ к микрофону.
+Лучше в наушниках (или с echoCancellation, который включён в getUserMedia). Звонок — как обычно,
+Pi уже HF-гарнитура телефона; запись/разделение/номер — как раньше.
+
 ## Прерывистый голос в микрофоне (провалы тишины в near-канале)
 
 > Итоговое решение: **mSBC отключён (`bluez5.enable-msbc = false`) — линки идут в CVSD 8 кГц**,
