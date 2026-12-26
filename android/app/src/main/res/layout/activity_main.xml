@@ -194,6 +194,82 @@
         android:thumb="@drawable/seekbar_thumb"
         android:splitTrack="false" />
 
+    <TextView
+        android:id="@+id/farRecLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/vol_far_rec"
+        android:textColor="#FFCFCFD3"
+        android:textSize="12sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <SeekBar
+            android:id="@+id/farRecVol"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:max="200"
+            android:progress="100"
+            android:progressDrawable="@drawable/seekbar_track"
+            android:thumb="@drawable/seekbar_thumb"
+            android:splitTrack="false" />
+
+        <ProgressBar
+            android:id="@+id/farRecMeter"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="72dp"
+            android:layout_height="10dp"
+            android:layout_marginLeft="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="#FFB6FF1A"
+            android:progressBackgroundTint="#FF232327" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/nearRecLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/vol_near_rec"
+        android:textColor="#FFCFCFD3"
+        android:textSize="12sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <SeekBar
+            android:id="@+id/nearRecVol"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:max="200"
+            android:progress="100"
+            android:progressDrawable="@drawable/seekbar_track"
+            android:thumb="@drawable/seekbar_thumb"
+            android:splitTrack="false" />
+
+        <ProgressBar
+            android:id="@+id/nearRecMeter"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="72dp"
+            android:layout_height="10dp"
+            android:layout_marginLeft="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="#FFB6FF1A"
+            android:progressBackgroundTint="#FF232327" />
+    </LinearLayout>
+
     <CheckBox
         android:id="@+id/filtersChk"
         android:layout_width="match_parent"

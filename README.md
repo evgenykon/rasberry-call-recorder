@@ -104,7 +104,7 @@ Bluetooth **не включается сам при загрузке**: в `/etc
 | POST | `/bt/disconnect?mac=` | отключить устройство |
 | POST | `/bt/forget?mac=` | удалить сопряжение |
 | GET | `/audio` | громкости `far`/`near`, флаг `filters`, найденные PipeWire-узлы |
-| POST | `/audio/set?side=far\|near&value=0..2` | `far` — громкость наушников (pactl set-sink-volume), `near` — усиление микрофона в звонок |
+| POST | `/audio/set?side=far\|near\|far_rec\|near_rec&value=0..2` | `far`/`near` — живая громкость (наушники / в звонок, `wpctl` по id узла), `far_rec`/`near_rec` — усиление каналов в записи |
 | POST | `/audio/filters?on=0\|1` | при сведении: срез низа + шумоподавление (afftdn) + выравнивание громкости (dynaudnorm) |
 | GET | `/levels` | пиковые уровни каналов 0..1 (`far`, `near`) для индикаторов — считаются по хвосту файлов записи, идут по Wi-Fi, Bluetooth не нагружают |
 | GET | `/log?lines=150` | последние строки журнала сервисов (recorderd, bt-bridge, bt-agent, bluetooth) |

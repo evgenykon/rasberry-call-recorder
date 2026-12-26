@@ -305,8 +305,8 @@ def stop_recording() -> dict:
         near = os.path.join(tmp, "near.wav")
         have_far = _concat_wavs(list(STATE["recs"]["far"]), far)
         have_near = _concat_wavs(list(STATE["recs"]["near"]), near)
-        far_gain = float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far", 1.0))
-        near_gain = float(CFG["NEAR_GAIN"]) * float(SETTINGS.get("near", 1.0))
+        far_gain = float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far_rec", 1.0))
+        near_gain = float(CFG["NEAR_GAIN"]) * float(SETTINGS.get("near_rec", 1.0))
         filt = bool(SETTINGS.get("filters", True))
         far_chain = "highpass=f=90" if filt else "anull"
         near_chain = ("highpass=f=90,afftdn=nr=10:nf=-45,dynaudnorm=f=250:g=5"
@@ -358,8 +358,8 @@ def levels() -> dict:
         return out
     with L:
         recs = STATE["recs"]
-        gains = {"far": float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far", 1.0)),
-                 "near": float(CFG["NEAR_GAIN"]) * float(SETTINGS.get("near", 1.0))}
+        gains = {"far": float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far_rec", 1.0)),
+                 "near": float(CFG["NEAR_GAIN"]) * float(SETTINGS.get("near_rec", 1.0))}
         for kind in ("far", "near"):
             files = recs.get(kind) or []
             if not files:
@@ -426,7 +426,7 @@ def logs_tail(lines: int = 150) -> str:
 
 
 SETTINGS_PATH = os.path.expanduser("~/.pi-headset/settings.json")
-SETTINGS: dict = {"far": 1.0, "near": 1.0, "filters": True}
+SETTINGS: dict = {"far": 1.0, "near": 1.0, "far_rec": 1.0, "near_rec": 1.0, "filters": True}
 
 
 def load_settings() -> None:
@@ -463,9 +463,12 @@ def _audio_node(kind: str) -> dict | None:
 
 
 def set_volume(kind: str, value: float) -> dict:
+    """kind: far|near — живая громкость (наушники|в звонок), far_rec|near_rec — усиление канала в записи."""
     value = max(0.0, min(2.0, float(value)))
     SETTINGS[kind] = value
     save_settings()
+    if kind in ("far_rec", "near_rec"):
+        return {"ok": True, "side": kind, "value": value, "applied": True, "node": None, "error": None}
     node = _audio_node(kind)
     applied = False
     err = None
@@ -483,7 +486,9 @@ def set_volume(kind: str, value: float) -> dict:
 
 def audio_status() -> dict:
     f, n = _audio_node("far"), _audio_node("near")
-    return {"far": SETTINGS["far"], "near": SETTINGS["near"], "filters": bool(SETTINGS["filters"]),
+    return {"far": SETTINGS["far"], "near": SETTINGS["near"],
+            "far_rec": SETTINGS.get("far_rec", 1.0), "near_rec": SETTINGS.get("near_rec", 1.0),
+            "filters": bool(SETTINGS["filters"]),
             "nodes": {"far": f["name"] if f else None, "near": n["name"] if n else None}}
 
 
@@ -858,8 +863,8 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         if u.path == "/audio/set":
             side = q.get("side", [""])[0]
-            if side not in ("far", "near"):
-                return self._json({"ok": False, "error": "side must be far|near"}, 400)
+            if side not in ("far", "near", "far_rec", "near_rec"):
+                return self._json({"ok": False, "error": "side must be far|near|far_rec|near_rec"}, 400)
             try:
                 val = float(q.get("value", ["1.0"])[0])
             except ValueError:
