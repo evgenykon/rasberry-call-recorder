@@ -7,26 +7,32 @@
 > не заработала; проводная USB-звуковая карта просаживает питание Pi.
 > **Весь разбор, замеры, состояние Pi и варианты продолжения — [docs/WHY-STOPPED.md](docs/WHY-STOPPED.md).**
 
-Запись телефонного разговора через Raspberry Pi: Pi притворяется USB-гарнитурой
-(USB Audio Class 2 gadget) для Android-телефона, гарнитура подключается к Pi,
-а звук звонка в обе стороны пишется в стерео-WAV: слева — собеседник,
-справа — вы.
+Запись телефонного разговора через Raspberry Pi: Pi притворяется **Bluetooth-гарнитурой
+(HFP Hands-Free)** для Android-телефона, вторая гарнитура подключается к Pi по Bluetooth
+(Pi = AG-шлюз), а звук звонка в обе стороны пишется в стерео-WAV: слева — собеседник,
+справа — вы. (Первоначальный план с USB-C UAC2-гаджетом не использовался.)
 
 ```
-Телефон ──USB-C──► Raspberry Pi 4B (UAC2 gadget)
-                      │  ALSA: UAC2Gadget (capture = голос собеседника,
-                      │                    playback = ваш голос в звонок)
-                      ├──► Гарнитура (Bluetooth HFP / USB-звук)
-                      └──► recorderd (HTTP :8081) ──► records/*.wav
-                              ▲
-                    Android-приложение «Pi Headset» (пульт)
+Телефон (POCO) ──Bluetooth HFP (Pi = Hands-Free)──► Raspberry Pi 4B (BCM43455)
+                                                       │
+   bluez_input.<PHONE>.0  = голос абонента (SCO) ──────┤
+   bluez_output.<PHONE>.1 = ваш голос в линию (SCO) ───┤
+                                                       │
+   ├── bt-bridge (pw-link): SCO телефона ↔ SCO наушников MAJOR IV (Pi = AG)   [выключен на момент остановки]
+   ├── callterm (wss://<ip>:8443): попытка заменить наушники браузером Mac    [не заработала]
+   └── recorderd (HTTP :8081) ──► /home/effus/records/rec-<время>-<номер>[-pN].wav
+                                          ▲
+                        Android-приложение «Pi Headset» (пульт, HTTP :8081)
 ```
 
 ## Состав
 
 | Каталог | Что |
 |---|---|
-| `pi/gadget/` | скрипт и systemd-юнит USB UAC2-гаджета (`dtoverlay=dwc2,dr_mode=peripheral`) |
+| `pi/gadget/` | скрипт и systemd-юнит USB UAC2-гаджета (первый план, не использовался) |
+| `pi/bridge/` | `bt-bridge.py` — мост SCO-узлов телефона и гарнитуры (`pw-link`), громкости через `wpctl` |
+| `pi/term/` | `callterm.py` + `callterm.html` — веб-терминал (браузер как микрофон/динамик), не заработал |
+| `pi/wireplumber/` | `51-bt-hf.conf` — роли HFP AG/HF, `bluez5.enable-msbc` |
 | `pi/recorderd/` | HTTP-сервис записи (Python 3, только stdlib) + встроенная веб-страница |
 | `pi/systemd/` | systemd-юниты |
 | `pi/install.sh` | установка всего на Pi (idempotent) |
