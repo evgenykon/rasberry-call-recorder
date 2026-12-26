@@ -43,7 +43,7 @@ DEFAULTS = {
     # после перехода на CVSD (8 кГц) уровни микрофона/линии упали на ~20 дБ;
     # near дополнительно нормализуется dynaudnorm после усиления
     "FAR_GAIN": "4",
-    "NEAR_GAIN": "8",
+    "NEAR_GAIN": "3",
     # длинные записи: сегмент (сек), авто-перезапуск захвата при обрыве SCO, выравнивание дрейфа
     "SEGMENT_SECONDS": "600",
     "DRIFT_FIX": "1",
@@ -336,7 +336,7 @@ def stop_recording() -> dict:
             parts_far.append("highpass=f=90")
             parts_near.append("highpass=f=90")
         if SETTINGS.get("f_noise", True):
-            parts_near.append("afftdn=nr=10:nf=-45")
+            parts_near.append("afftdn=nr=18:nf=-40")
         # выравнивание громкости — ПОСЛЕ усиления (иначе dynaudnorm нормализует, а
         # следующий за ним множитель загоняет сигнал в клип -> треск)
         dyn_part = "dynaudnorm=f=250:g=5," if SETTINGS.get("f_level", True) else ""
