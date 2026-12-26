@@ -107,32 +107,43 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btBtn"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:layout_marginLeft="8dp"
-            android:background="@drawable/pill_bg"
-            android:minWidth="88dp"
-            android:text="@string/bt_button"
-            android:textColor="#FFB6FF1A"
-            android:textSize="13sp" />
+            android:orientation="vertical">
+
+            <Button
+                android:id="@+id/refreshBtn"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/pill_bg"
+                android:minWidth="88dp"
+                android:minHeight="0dp"
+                android:text="@string/refresh"
+                android:textColor="#FFB6FF1A" />
+
+            <Button
+                android:id="@+id/btBtn"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="2"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/pill_bg"
+                android:minWidth="88dp"
+                android:minHeight="0dp"
+                android:text="@string/bt_button"
+                android:textColor="#FFB6FF1A"
+                android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <LinearLayout
+    <View
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginTop="8dp">
-
-        <Button
-            android:id="@+id/refreshBtn"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="@drawable/pill_bg"
-            android:text="@string/refresh_all"
-            android:textColor="#FFB6FF1A" />
-    </LinearLayout>
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="#FF26262B" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -164,6 +175,12 @@
             android:text="@string/call"
             android:textColor="#FFB6FF1A" />
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="#FF26262B" />
 
     <TextView
         android:id="@+id/farVolLabel"

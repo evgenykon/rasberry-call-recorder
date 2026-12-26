@@ -566,6 +566,8 @@ public class MainActivity extends Activity {
             boolean powered = o.optBoolean("powered", true);
             labels.add(powered ? "🔌 Выключить Bluetooth" : "🔌 Включить Bluetooth");
             macs.add("power");
+            labels.add("↻ Обновить");
+            macs.add("refresh");
             labels.add(scanning ? "⏳ Идёт поиск…" : "🔍 Поиск устройств");
             macs.add("");
             // сначала найденные, потом уже известные
@@ -592,6 +594,7 @@ public class MainActivity extends Activity {
                     .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                         String mac = macs.get(which);
                         if ("power".equals(mac)) toggleBtPower();
+                        else if ("refresh".equals(mac)) { refresh(); refreshBt(); loadList(); }
                         else if (mac.isEmpty()) startBtScan();
                         else btAction(mac);
                     })
