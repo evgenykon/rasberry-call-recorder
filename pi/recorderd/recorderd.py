@@ -137,8 +137,10 @@ def _capture(dev: str, channels: int, out: str, wait: float | None = None) -> su
     else:
         cmd = ["arecord", "-q", "-D", dev, "-f", "S16_LE", "-c", str(channels),
                "-r", CFG["SAMPLE_RATE"], "-t", "wav", out]
+    # stderr НЕ в PIPE: его никто не читает, и при большом объёме логов pw-record
+    # блокируется на записи в переполненный канал (захват «замирает» молча)
     return subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _channels(kind: str) -> int:
@@ -163,6 +165,7 @@ def _spawn(kind: str, wait: float | None = None) -> bool:
         return False
     STATE["procs"][kind] = proc
     STATE["recs"][kind].append(path)
+    STATE.setdefault("progress", {})[kind] = [0, time.time()]
     return True
 
 
@@ -205,6 +208,23 @@ def _watchdog() -> None:
                         continue
                     proc = STATE["procs"].get(kind)
                     if proc is not None and proc.poll() is None:
+                        # жив, но файл не растёт >5 с — завис (например, на переполненном
+                        # stderr или заклинившем потоке) -> перезапускаем канал
+                        try:
+                            last = STATE["recs"][kind][-1]
+                            size = os.path.getsize(last)
+                        except Exception:  # noqa: BLE001
+                            size = 0
+                        prog = STATE.setdefault("progress", {}).setdefault(kind, [0, time.time()])
+                        if size == prog[0]:
+                            if time.time() - prog[1] > 5.0:
+                                print(f"watchdog: {kind} capture stalled ({size} B), restarting", flush=True)
+                                STATE["error"] = f"{kind} capture stalled, restarting"
+                                _stop_channel(kind)
+                                _spawn(kind, wait=0)
+                                continue
+                        else:
+                            prog[0], prog[1] = size, time.time()
                         continue
                     if proc is not None:
                         STATE["procs"][kind] = None
@@ -264,7 +284,7 @@ def start_recording(name: str | None = None, number: str | None = None,
         time.sleep(0.4)
         p_far = STATE["procs"].get("far")
         if p_far is not None and p_far.poll() is not None:
-            err = p_far.stderr.read().decode("utf-8", "replace").strip() if p_far.stderr else ""
+            err = ""
             for kind in ("far", "near"):
                 _stop_channel(kind)
             shutil.rmtree(tmp, ignore_errors=True)
@@ -335,8 +355,9 @@ def stop_recording() -> dict:
         if SETTINGS.get("f_highpass", True):
             parts_far.append("highpass=f=90")
             parts_near.append("highpass=f=90")
-        if SETTINGS.get("f_noise", True):
-            parts_near.append("afftdn=nr=18:nf=-40")
+        # шумодав — ПОСЛЕ усиления: на сыром CVSD-сигнале (~ -44 дБ) afftdn с nf=-40
+        # принимает речь за шум и вырезает её в тишину
+        noise_part = "afftdn=nr=12:nf=-40," if SETTINGS.get("f_noise", True) else ""
         # выравнивание громкости — ПОСЛЕ усиления (иначе dynaudnorm нормализует, а
         # следующий за ним множитель загоняет сигнал в клип -> треск)
         dyn_part = "dynaudnorm=f=250:g=5," if SETTINGS.get("f_level", True) else ""
@@ -357,7 +378,7 @@ def stop_recording() -> dict:
                 print(f"drift fix: far={df:.3f}s near={dn:.3f}s diff={drift}s", flush=True)
         if have_far and have_near:
             vf = (f"[0:a]pan=mono|c0=c0,{far_chain},volume={far_gain:.2f},{lim}[l];"
-                  f"[1:a]pan=mono|c0=c0,{near_chain},volume={near_gain:.2f},{dyn_part}{lim}[r];"
+                  f"[1:a]pan=mono|c0=c0,{near_chain},volume={near_gain:.2f},{noise_part}{dyn_part}{lim}[r];"
                   "[l][r]amerge=inputs=2[a]")
             cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y",
                    "-i", far, "-i", near, "-filter_complex", vf, "-map", "[a]",
