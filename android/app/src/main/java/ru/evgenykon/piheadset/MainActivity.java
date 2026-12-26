@@ -52,14 +52,13 @@ public class MainActivity extends Activity {
     private TextView statusText;
     private TextView btText;
     private TextView bigState;
-    private Button refreshBtn, logsBtn;
+    private Button refreshBtn;
     private android.widget.SeekBar farVol, nearVol, farRecVol, nearRecVol;
     private TextView farVolLabel, nearVolLabel, farRecLabel, nearRecLabel;
     private android.widget.ProgressBar farRecMeter, nearRecMeter;
-    private CheckBox filtersChk;
+    private Button fHighpass, fNoise, fLevel;
     private TextView diskText;
     private android.view.View urlRow;
-    private CheckBox autoRec;
     private ListView list;
 
     private ArrayAdapter<String> adapter;
@@ -89,7 +88,6 @@ public class MainActivity extends Activity {
         btText = findViewById(R.id.btText);
         bigState = findViewById(R.id.bigState);
         refreshBtn = findViewById(R.id.refreshBtn);
-        logsBtn = findViewById(R.id.logsBtn);
         farVol = findViewById(R.id.farVol);
         nearVol = findViewById(R.id.nearVol);
         farVolLabel = findViewById(R.id.farVolLabel);
@@ -100,11 +98,12 @@ public class MainActivity extends Activity {
         nearRecLabel = findViewById(R.id.nearRecLabel);
         farRecMeter = findViewById(R.id.farRecMeter);
         nearRecMeter = findViewById(R.id.nearRecMeter);
-        filtersChk = findViewById(R.id.filtersChk);
+        fHighpass = findViewById(R.id.fHighpass);
+        fNoise = findViewById(R.id.fNoise);
+        fLevel = findViewById(R.id.fLevel);
         diskText = findViewById(R.id.diskText);
         urlRow = findViewById(R.id.urlRow);
         setupAudioUi();
-        autoRec = findViewById(R.id.autoRec);
         list = findViewById(R.id.list);
 
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
@@ -115,7 +114,6 @@ public class MainActivity extends Activity {
         urlRow.setVisibility(prefs.getString("url", "").isEmpty() ? android.view.View.VISIBLE : android.view.View.GONE);
         statusText.setOnClickListener(v -> urlRow.setVisibility(
                 urlRow.getVisibility() == android.view.View.GONE ? android.view.View.VISIBLE : android.view.View.GONE));
-        autoRec.setChecked(prefs.getBoolean("auto", true));  // автозапись по умолчанию включена
         // адрес сохраняется на лету, даже если не нажимать OK
         urlEdit.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
@@ -128,12 +126,8 @@ public class MainActivity extends Activity {
         findViewById(R.id.saveBtn).setOnClickListener(v -> saveUrl());
         findViewById(R.id.btBtn).setOnClickListener(v -> showBtDialog());
         refreshBtn.setOnClickListener(v -> { refresh(); refreshBt(); loadList(); });
-        logsBtn.setOnClickListener(v -> showLogs());
+        findViewById(R.id.listRefreshBtn).setOnClickListener(v -> loadList());
         findViewById(R.id.callBtn).setOnClickListener(v -> dial());
-        autoRec.setOnCheckedChangeListener((b, checked) -> {
-            prefs.edit().putBoolean("auto", checked).apply();
-            if (checked) setupCallWatch();
-        });
         list.setOnItemClickListener((p, v, pos, id) -> {
             if (pos < names.size()) {
                 Intent i = new Intent(Intent.ACTION_VIEW,
@@ -302,15 +296,12 @@ public class MainActivity extends Activity {
         } else if (!btPowered) {
             bigState.setText(R.string.bt_off);
             bigState.setTextColor(0xFF8B8B90);
-        } else if (autoRec.isChecked() && !phoneConnected) {
+        } else if (!phoneConnected) {
             bigState.setText(R.string.wait_no_phone);
             bigState.setTextColor(0xFFFFC107);
-        } else if (autoRec.isChecked()) {
+        } else {
             bigState.setText(R.string.wait_call);
             bigState.setTextColor(0xFFB6FF1A);
-        } else {
-            bigState.setText(R.string.idle_auto_off);
-            bigState.setTextColor(0xFF9E9E9E);
         }
     }
 
@@ -449,10 +440,9 @@ public class MainActivity extends Activity {
         bindSlider(nearVol, nearVolLabel, R.string.vol_near, "near");
         bindSlider(farRecVol, farRecLabel, R.string.vol_far_rec, "far_rec");
         bindSlider(nearRecVol, nearRecLabel, R.string.vol_near_rec, "near_rec");
-        filtersChk.setOnCheckedChangeListener((b, checked) -> {
-            if (!b.isPressed()) return;   // только действия пользователя
-            call("/audio/filters?on=" + (checked ? "1" : "0"), "POST", (o, err) -> { });
-        });
+        fHighpass.setOnClickListener(v -> toggleFilter("highpass"));
+        fNoise.setOnClickListener(v -> toggleFilter("noise"));
+        fLevel.setOnClickListener(v -> toggleFilter("level"));
         loadAudio();
     }
 
@@ -474,7 +464,13 @@ public class MainActivity extends Activity {
             nearVol.setProgress(clamp200((int) Math.round(o.optDouble("near", 1.0) * 100)));
             farRecVol.setProgress(clamp200((int) Math.round(o.optDouble("far_rec", 1.0) * 100)));
             nearRecVol.setProgress(clamp200((int) Math.round(o.optDouble("near_rec", 1.0) * 100)));
-            filtersChk.setChecked(o.optBoolean("filters", true));
+            org.json.JSONObject fl = o.optJSONObject("filters");
+            if (fl != null) {
+                fHp = fl.optBoolean("highpass", true);
+                fNs = fl.optBoolean("noise", true);
+                fLv = fl.optBoolean("level", true);
+                paintFilters();
+            }
         });
     }
 
@@ -490,6 +486,30 @@ public class MainActivity extends Activity {
                 statusText.setText("громкость " + side + " сохранена (применится при звонке)");
             }
         });
+    }
+
+    private boolean fHp = true, fNs = true, fLv = true;
+
+    private void toggleFilter(String name) {
+        boolean cur = "highpass".equals(name) ? fHp : "noise".equals(name) ? fNs : fLv;
+        boolean on = !cur;
+        if ("highpass".equals(name)) fHp = on;
+        else if ("noise".equals(name)) fNs = on;
+        else fLv = on;
+        paintFilters();
+        call("/audio/filter?name=" + name + "&on=" + (on ? "1" : "0"), "POST", (o, err) -> { });
+    }
+
+    private void paintFilters() {
+        paintChip(fHighpass, fHp);
+        paintChip(fNoise, fNs);
+        paintChip(fLevel, fLv);
+    }
+
+    private static void paintChip(Button b, boolean on) {
+        if (b == null) return;
+        b.setTextColor(on ? 0xFFB6FF1A : 0xFF8B8B90);
+        b.setAlpha(on ? 1f : 0.55f);
     }
 
     // ------------------------------------------------------------------ bluetooth
@@ -638,14 +658,12 @@ public class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void setupCallWatch() {
-        if (autoRec == null || !autoRec.isChecked()) return;
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
                 != PackageManager.PERMISSION_GRANTED) return;
         if (phoneListener != null) return;
         phoneListener = new PhoneStateListener() {
             @Override
             public void onCallStateChanged(int state, String phoneNumber) {
-                if (!autoRec.isChecked()) return;
                 if (state == TelephonyManager.CALL_STATE_OFFHOOK) autoStart();
                 else if (state == TelephonyManager.CALL_STATE_IDLE) autoStop();
             }

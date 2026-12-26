@@ -8,10 +8,15 @@
     <string name="record">● Запись</string>
     <string name="stop">■ Стоп</string>
     <string name="auto_record">Автозапись по звонку</string>
+    <string name="f_highpass">Срез низа</string>
+    <string name="f_noise">Шумодав</string>
+    <string name="f_level">Выравн.</string>
     <string name="recordings">Записи (тап — прослушать, долгий тап — удалить)</string>
     <string name="status_connecting">Подключение…</string>
     <string name="bt_button">Bluetooth</string>
     <string name="refresh">↻</string>
+    <string name="refresh_all">↻ обновить всё</string>
+    <string name="refresh_list">↻ список</string>
     <string name="logs">Логи</string>
     <string name="wait_call">Ожидание звонка</string>
     <string name="bt_off">Bluetooth выключен</string>

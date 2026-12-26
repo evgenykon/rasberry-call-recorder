@@ -57,15 +57,6 @@
     </LinearLayout>
 
     <TextView
-        android:id="@+id/btText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="@string/bt_checking"
-        android:textColor="#FF8B8B90"
-        android:textSize="12sp" />
-
-    <TextView
         android:id="@+id/diskText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -74,56 +65,73 @@
         android:textColor="#FF8B8B90"
         android:textSize="12sp" />
 
-    <TextView
-        android:id="@+id/bigState"
+    <!-- верхняя панель состояния + кнопка Bluetooth справа от неё -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:background="@drawable/state_bg"
-        android:gravity="center"
-        android:padding="20dp"
-        android:lineSpacingExtra="4dp"
-        android:text="@string/wait_call"
-        android:textColor="#FFB6FF1A"
-        android:textSize="21sp"
-        android:textStyle="bold" />
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginTop="12dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:background="@drawable/state_bg"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="14dp">
+
+            <TextView
+                android:id="@+id/bigState"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:text="@string/wait_call"
+                android:textColor="#FFB6FF1A"
+                android:textSize="21sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:text="@string/bt_checking"
+                android:textColor="#FF8B8B90"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="8dp"
+            android:background="@drawable/pill_bg"
+            android:minWidth="88dp"
+            android:text="@string/bt_button"
+            android:textColor="#FFB6FF1A"
+            android:textSize="13sp" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:layout_marginTop="12dp">
+        android:layout_marginTop="8dp">
 
         <Button
             android:id="@+id/refreshBtn"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="44dp"
-            android:layout_weight="1"
-            android:layout_marginRight="6dp"
             android:background="@drawable/pill_bg"
-            android:text="@string/refresh"
+            android:text="@string/refresh_all"
             android:textColor="#FFB6FF1A" />
-
-        <Button
-            android:id="@+id/btBtn"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:layout_marginRight="6dp"
-            android:background="@drawable/pill_bg"
-            android:text="@string/bt_button"
-            android:textColor="#FFB6FF1A"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/logsBtn"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:background="@drawable/pill_bg"
-            android:text="@string/logs"
-            android:textColor="#FFB6FF1A"
-            android:textSize="13sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -270,37 +278,95 @@
             android:progressBackgroundTint="#FF232327" />
     </LinearLayout>
 
-    <CheckBox
-        android:id="@+id/filtersChk"
+
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/filters_on"
-        android:textColor="#FFCFCFD3"
-        android:textSize="12sp"
-        android:buttonTint="#FFB6FF1A" />
+        android:orientation="horizontal"
+        android:layout_marginTop="6dp">
 
-    <CheckBox
-        android:id="@+id/autoRec"
+        <Button
+            android:id="@+id/fHighpass"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:layout_marginRight="4dp"
+            android:background="@drawable/pill_bg"
+            android:minWidth="0dp"
+            android:paddingLeft="4dp"
+            android:paddingRight="4dp"
+            android:text="@string/f_highpass"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/fNoise"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:layout_marginRight="4dp"
+            android:background="@drawable/pill_bg"
+            android:minWidth="0dp"
+            android:paddingLeft="4dp"
+            android:paddingRight="4dp"
+            android:text="@string/f_noise"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/fLevel"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="@drawable/pill_bg"
+            android:minWidth="0dp"
+            android:paddingLeft="4dp"
+            android:paddingRight="4dp"
+            android:text="@string/f_level"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="#FF26262B" />
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/auto_record"
-        android:textColor="#FFCFCFD3"
-        android:textSize="12sp"
-        android:buttonTint="#FFB6FF1A" />
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginTop="6dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="@string/recordings"
-        android:textColor="#FF8B8B90"
-        android:textSize="11sp"
-        android:letterSpacing="0.1" />
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/recordings"
+            android:textColor="#FF8B8B90"
+            android:textSize="11sp"
+            android:letterSpacing="0.1" />
+
+        <Button
+            android:id="@+id/listRefreshBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:minWidth="0dp"
+            android:background="@drawable/pill_bg"
+            android:text="@string/refresh_list"
+            android:textColor="#FFB6FF1A"
+            android:textSize="12sp" />
+    </LinearLayout>
 
     <ListView
         android:id="@+id/list"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="4dp" />
+        android:layout_marginTop="4dp"
+        android:divider="#FF26262B"
+        android:dividerHeight="1dp"
+        android:listSelector="#221F1F23" />
 </LinearLayout>

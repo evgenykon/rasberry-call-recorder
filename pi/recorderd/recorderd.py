@@ -307,10 +307,17 @@ def stop_recording() -> dict:
         have_near = _concat_wavs(list(STATE["recs"]["near"]), near)
         far_gain = float(CFG["FAR_GAIN"]) * float(SETTINGS.get("far_rec", 1.0))
         near_gain = float(CFG["NEAR_GAIN"]) * float(SETTINGS.get("near_rec", 1.0))
-        filt = bool(SETTINGS.get("filters", True))
-        far_chain = "highpass=f=90" if filt else "anull"
-        near_chain = ("highpass=f=90,afftdn=nr=10:nf=-45,dynaudnorm=f=250:g=5"
-                      if filt else "anull")
+        parts_near: list[str] = []
+        parts_far: list[str] = []
+        if SETTINGS.get("f_highpass", True):
+            parts_far.append("highpass=f=90")
+            parts_near.append("highpass=f=90")
+        if SETTINGS.get("f_noise", True):
+            parts_near.append("afftdn=nr=10:nf=-45")
+        if SETTINGS.get("f_level", True):
+            parts_near.append("dynaudnorm=f=250:g=5")
+        far_chain = ",".join(parts_far) if parts_far else "anull"
+        near_chain = ",".join(parts_near) if parts_near else "anull"
         lim = "alimiter=limit=0.97:attack=5:release=50:level=disabled"
         drift = None
         if have_far and have_near and CFG["DRIFT_FIX"] not in ("0", "false", "off"):
@@ -426,7 +433,8 @@ def logs_tail(lines: int = 150) -> str:
 
 
 SETTINGS_PATH = os.path.expanduser("~/.pi-headset/settings.json")
-SETTINGS: dict = {"far": 1.0, "near": 1.0, "far_rec": 1.0, "near_rec": 1.0, "filters": True}
+SETTINGS: dict = {"far": 1.0, "near": 1.0, "far_rec": 1.0, "near_rec": 1.0,
+                  "f_highpass": True, "f_noise": True, "f_level": True}
 
 
 def load_settings() -> None:
@@ -488,7 +496,9 @@ def audio_status() -> dict:
     f, n = _audio_node("far"), _audio_node("near")
     return {"far": SETTINGS["far"], "near": SETTINGS["near"],
             "far_rec": SETTINGS.get("far_rec", 1.0), "near_rec": SETTINGS.get("near_rec", 1.0),
-            "filters": bool(SETTINGS["filters"]),
+            "filters": {"highpass": bool(SETTINGS.get("f_highpass", True)),
+                        "noise": bool(SETTINGS.get("f_noise", True)),
+                        "level": bool(SETTINGS.get("f_level", True))},
             "nodes": {"far": f["name"] if f else None, "near": n["name"] if n else None}}
 
 
@@ -684,8 +694,13 @@ background:#3a3a40;margin-right:6px}.dot.on{background:#b6ff1a}.dot.rec{backgrou
 <button class="btn" onclick="scan()">🔍 Поиск</button></div>
 <div id="devs"></div></div>
 
-<h2>Записи</h2>
+<h2 style="display:flex;justify-content:space-between;align-items:center">Записи
+<span class="chip" onclick="load()" style="letter-spacing:0;font-weight:600">↻ обновить</span></h2>
 <div class="card"><ul id="list" style="list-style:none;margin:0;padding:0"></ul></div>
+
+<h2>Логи Pi</h2>
+<div class="card"><div class="row" style="margin-top:0"><button class="btn" onclick="showLogs()">📜 Показать логи</button></div>
+<pre id="logs" style="display:none;white-space:pre-wrap;font-size:11px;color:#a8a8ae;max-height:320px;overflow:auto;margin:10px 0 0"></pre></div>
 
 <h2>Приложение</h2>
 <div class="card"><div class="row" style="margin-top:0"><a class="btn" style="text-align:center;text-decoration:none" href="/apk">⬇ Скачать Pi Headset (APK)</a></div>
@@ -746,6 +761,9 @@ async function load(){try{const l=await (await fetch('/recordings')).json();
  '<span><a href="'+x.url+'">▶</a> &nbsp; <a href="'+x.url+'" download>⭳</a> &nbsp; '+
  '<a href="#" onclick="del(\\''+x.name+'\\');return false" style="color:#8b8b90">🗑</a></span></li>').join('')||
  '<li class="sub">записей нет</li>'}catch(e){}}
+async function showLogs(){const el=document.getElementById('logs');
+ if(el.style.display==='block'){el.style.display='none';return}
+ const t=await (await fetch('/log?lines=200')).text(); el.style.display='block'; el.textContent=t}
 async function del(n){if(!confirm('Удалить '+n+'?'))return; await fetch('/recordings/'+encodeURIComponent(n),{method:'DELETE'}); load()}
 refresh(); load(); setInterval(refresh,2000);
 </script></body></html>"""
@@ -870,11 +888,15 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._json({"ok": False, "error": "bad value"}, 400)
             return self._json(set_volume(side, val))
-        if u.path == "/audio/filters":
+        if u.path == "/audio/filter":
+            name = q.get("name", [""])[0]
+            key = {"highpass": "f_highpass", "noise": "f_noise", "level": "f_level"}.get(name)
+            if not key:
+                return self._json({"ok": False, "error": "name must be highpass|noise|level"}, 400)
             on = q.get("on", ["1"])[0] not in ("0", "false", "off")
-            SETTINGS["filters"] = bool(on)
+            SETTINGS[key] = bool(on)
             save_settings()
-            return self._json({"ok": True, "filters": SETTINGS["filters"]})
+            return self._json({"ok": True, "filters": audio_status()["filters"]})
         mac = q.get("mac", [""])[0]
         if u.path == "/bt/power":
             on = q.get("on", ["1"])[0] not in ("0", "false", "off")
