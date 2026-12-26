@@ -1,0 +1,12 @@
+[Unit]
+Description=Tune PipeWire clock for Bluetooth SCO (16 kHz graph, 10 ms quantum)
+After=pipewire.service wireplumber.service
+PartOf=pipewire.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pw-metadata -n settings 0 clock.force-rate 16000
+ExecStart=/usr/bin/pw-metadata -n settings 0 clock.force-quantum 160
+
+[Install]
+WantedBy=pipewire.service

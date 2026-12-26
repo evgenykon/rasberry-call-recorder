@@ -55,6 +55,13 @@ WPDIR="$TARGET_HOME/.config/wireplumber/wireplumber.conf.d"
 install -d -o "$TARGET_USER" -g "$TARGET_USER" "$WPDIR"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$HERE/wireplumber/51-bt-hf.conf" "$WPDIR/51-bt-hf.conf"
 # linger: PipeWire/WirePlumber должны жить без открытой сессии
+# PipeWire clock под BT SCO: граф 16 кГц и квант 10 мс — иначе 16k<->48k ресемплинг
+# с квантом 21 мс роняет пакеты SCO и в микрофоне (uplink) появляются провалы тишины.
+UDIR="$TARGET_HOME/.config/systemd/user"
+install -d -o "$TARGET_USER" -g "$TARGET_USER" "$UDIR"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$HERE/systemd/pipewire-sco-tune.service" "$UDIR/pipewire-sco-tune.service"
+sudo -u "$TARGET_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$TARGET_USER")" systemctl --user daemon-reload 2>/dev/null || true
+sudo -u "$TARGET_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$TARGET_USER")" systemctl --user enable pipewire-sco-tune.service 2>/dev/null || true
 loginctl enable-linger "$TARGET_USER" || true
 sudo -u "$TARGET_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$TARGET_USER")" \
   systemctl --user enable --now pipewire pipewire-pulse wireplumber 2>/dev/null || true

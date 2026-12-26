@@ -97,6 +97,7 @@ Bluetooth **не включается сам при загрузке**: в `/etc
 | GET | `/status` | `{recording, file, duration, gadget_attached, sources}` |
 | POST | `/record/start?name=` | начать запись |
 | POST | `/record/stop` | остановить и свести два канала в стерео-WAV |
+| POST | `/record/split` | принудительно разделить: текущий файл сохраняется (сводится), запись продолжается в новый |
 | GET | `/bt/status` | Bluetooth: телефон/наушники (connected, paired), список устройств, результат скана |
 | POST | `/bt/power?on=1\|0` | включить/выключить Bluetooth-адаптер (`bluetoothctl power`) |
 | POST | `/bt/scan` | поиск устройств (~10 с), результат в `/bt/status` → `found` |
@@ -105,7 +106,8 @@ Bluetooth **не включается сам при загрузке**: в `/etc
 | POST | `/bt/forget?mac=` | удалить сопряжение |
 | GET | `/audio` | громкости `far`/`near`, флаг `filters`, найденные PipeWire-узлы |
 | POST | `/audio/set?side=far\|near\|far_rec\|near_rec&value=0..2` | `far`/`near` — живая громкость (наушники / в звонок, `wpctl` по id узла), `far_rec`/`near_rec` — усиление каналов в записи |
-| POST | `/audio/filters?on=0\|1` | при сведении: срез низа + шумоподавление (afftdn) + выравнивание громкости (dynaudnorm) |
+| GET | `/audio` | `filters: {highpass, noise, level}` — какие фильтры включены |
+| POST | `/audio/filter?name=highpass\|noise\|level&on=0\|1` | фильтры при сведении: срез низа (highpass 90 Гц), шумоподавление (afftdn), выравнивание громкости (dynaudnorm) |
 | GET | `/levels` | пиковые уровни каналов 0..1 (`far`, `near`) для индикаторов — считаются по хвосту файлов записи, идут по Wi-Fi, Bluetooth не нагружают |
 | GET | `/log?lines=150` | последние строки журнала сервисов (recorderd, bt-bridge, bt-agent, bluetooth) |
 | GET | `/recordings` | список файлов |
@@ -135,6 +137,29 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 `android/local.properties` (путь к SDK) — локальный, в репозиторий не входит (`.gitignore`).
+
+## Прерывистый голос в микрофоне (провалы тишины в near-канале)
+
+Симптом: абонент слышит вас обрывисто, и в записи в канале «я» (R) видны короткие (30–400 мс)
+провалы **цифровой тишины**; в канале абонента (L) их нет.
+
+Причина: граф PipeWire работал на 48 кГц с квантом 1024 (≈21 мс) и ресемплировал SCO 16 кГц
+туда-обратно (`bluez_input` 16k → 48k → `pw-record` 16k); на этом пути терялись сэмплы.
+`btmon` при этом показывает ровные SCO-пакеты (132.6/с, потерь нет) — теряет не радио, а
+пользовательский конвейер.
+
+Лечение (ставится `pi/install.sh`, `pi/systemd/pipewire-sco-tune.service`):
+
+```bash
+pw-metadata -n settings 0 clock.force-rate 16000
+pw-metadata -n settings 0 clock.force-quantum 160      # 160 / 16 кГц = 10 мс
+```
+
+Проверка в `pw-top` во время записи: у `bluez_input.*` должно быть `QUANT 160 RATE 16000`.
+Проверка на записи: в near-канале не должно быть провалов ≥30 мс с точными нулями
+(`python3 -c` скрипт в разделе тестов). Важно: после `systemctl --user restart pipewire wireplumber`
+наушники/телефон могут переподключиться в **CVSD (8 кГц)** — переподключить заново
+(`bluetoothctl disconnect …; bluetoothctl connect …`), в `pw-dump` должно быть `"api.bluez5.codec": "msbc"`.
 
 ## Самопроверка без телефона и гарнитуры
 
