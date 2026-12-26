@@ -54,10 +54,13 @@ def sco_nodes() -> dict[str, dict[str, str]]:
         if not mac or not name:
             continue
         d = res.setdefault(mac.upper(), {})
+        nid = str(o.get("id") or "")
         if fac == "api.bluez5.sco.source":
             d["src"] = name
+            d["src_id"] = nid
         elif fac == "api.bluez5.sco.sink":
             d["sink"] = name
+            d["sink_id"] = nid
     return res
 
 
@@ -112,13 +115,17 @@ def apply_volumes(phone: str, headset: str) -> None:
             st = json.load(fh)
     except Exception:  # noqa: BLE001
         return
+    # wpctl по числовому id узла: по имени pactl/wpctl не видит SCO-узел телефона
     targets = [("far", headset, st.get("far", 1.0)), ("near", phone, st.get("near", 1.0))]
-    for kind, node, val in targets:
+    for kind, nid, val in targets:
+        if not nid:
+            print(f"volume {kind}: node id не найден", flush=True)
+            continue
         try:
-            r = subprocess.run(["pactl", "set-sink-volume", node, f"{int(round(float(val) * 100))}%"],
+            r = subprocess.run(["wpctl", "set-volume", str(nid), f"{float(val):.2f}"],
                                capture_output=True, text=True, timeout=5)
-            print(f"volume {kind} {node} -> {val}: {'ok' if r.returncode == 0 else r.stderr.strip()}",
-                  flush=True)
+            msg = (r.stderr or r.stdout).strip()
+            print(f"volume {kind} id={nid} -> {val}: {'ok' if r.returncode == 0 else msg}", flush=True)
         except Exception as e:  # noqa: BLE001
             print("volume error:", e, flush=True)
 
@@ -140,9 +147,9 @@ def main() -> None:
                 ex = connected_links()
                 link(p["src"], h["sink"], ex)   # голос собеседника -> наушники
                 link(h["src"], p["sink"], ex)   # микрофон наушников -> в звонок
-                key = (p.get("sink"), h.get("sink"))
+                key = (p.get("sink_id"), h.get("sink_id"))
                 if key != _vol_applied:
-                    apply_volumes(p.get("sink", ""), h.get("sink", ""))
+                    apply_volumes(p.get("sink_id", ""), h.get("sink_id", ""))
                     _vol_applied = key
             else:
                 _vol_applied = None
