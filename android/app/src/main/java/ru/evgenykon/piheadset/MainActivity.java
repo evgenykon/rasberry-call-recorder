@@ -58,7 +58,6 @@ public class MainActivity extends Activity {
     private CheckBox filtersChk;
     private TextView diskText;
     private android.view.View urlRow;
-    private android.widget.ProgressBar farMeter, nearMeter;
     private CheckBox autoRec;
     private ListView list;
 
@@ -97,8 +96,6 @@ public class MainActivity extends Activity {
         filtersChk = findViewById(R.id.filtersChk);
         diskText = findViewById(R.id.diskText);
         urlRow = findViewById(R.id.urlRow);
-        farMeter = findViewById(R.id.farMeter);
-        nearMeter = findViewById(R.id.nearMeter);
         setupAudioUi();
         autoRec = findViewById(R.id.autoRec);
         list = findViewById(R.id.list);
@@ -153,18 +150,6 @@ public class MainActivity extends Activity {
         refresh();
         loadList();
         pollLoop();
-        levelsLoop();
-    }
-
-    private void levelsLoop() {
-        if (!resumed) return;
-        call("/levels", "GET", (o, err) -> {
-            if (o != null) {
-                farMeter.setProgress((int) Math.round(Math.min(1.0, o.optDouble("far", 0)) * 100));
-                nearMeter.setProgress((int) Math.round(Math.min(1.0, o.optDouble("near", 0)) * 100));
-            }
-        });
-        ui.postDelayed(this::levelsLoop, 400);
     }
 
     @Override
@@ -495,13 +480,25 @@ public class MainActivity extends Activity {
             JSONObject hs = o.optJSONObject("headset");
             btPowered = o.optBoolean("powered", true);
             phoneConnected = ph != null && ph.optBoolean("connected");
-            String s = btPowered ? "" : "BT выкл · ";
-            s += "Тел: " + btName(ph) + (phoneConnected ? " ✓" : " —")
-                    + " · Науш: " + btName(hs) + (hs != null && hs.optBoolean("connected") ? " ✓" : " —");
-            if (o.optBoolean("scanning")) s += " · идёт поиск…";
-            btText.setText(s);
+            boolean hsConn = hs != null && hs.optBoolean("connected");
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+            if (!btPowered) sb.append("BT выкл · ");
+            sb.append("Тел: ").append(btName(ph)).append(" ");
+            appendMark(sb, phoneConnected);
+            sb.append("  ·  Науш: ").append(btName(hs)).append(" ");
+            appendMark(sb, hsConn);
+            if (o.optBoolean("scanning")) sb.append(" · идёт поиск…");
+            btText.setText(sb);
             renderState(lastDur, lastFile);
         });
+    }
+
+    /** Зелёная галочка / красный крестик как отдельный span. */
+    private static void appendMark(android.text.SpannableStringBuilder sb, boolean ok) {
+        int start = sb.length();
+        sb.append(ok ? "✓" : "✗");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(ok ? 0xFFB6FF1A : 0xFFFF5252),
+                start, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private static String btName(JSONObject d) {

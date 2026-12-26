@@ -88,46 +88,6 @@
         android:textSize="21sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:text="@string/meter_far"
-        android:textColor="#FF8B8B90"
-        android:textSize="11sp"
-        android:letterSpacing="0.1" />
-
-    <ProgressBar
-        android:id="@+id/farMeter"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="10dp"
-        android:layout_marginTop="4dp"
-        android:max="100"
-        android:progress="0"
-        android:progressTint="#FFB6FF1A"
-        android:progressBackgroundTint="#FF232327" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="@string/meter_near"
-        android:textColor="#FF8B8B90"
-        android:textSize="11sp"
-        android:letterSpacing="0.1" />
-
-    <ProgressBar
-        android:id="@+id/nearMeter"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="10dp"
-        android:layout_marginTop="4dp"
-        android:max="100"
-        android:progress="0"
-        android:progressTint="#FFB6FF1A"
-        android:progressBackgroundTint="#FF232327" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -209,12 +169,12 @@
     <SeekBar
         android:id="@+id/farVol"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="40dp"
         android:max="200"
         android:progress="100"
-        android:progressTint="#FFB6FF1A"
-        android:progressBackgroundTint="#FF232327"
-        android:thumbTint="#FFB6FF1A" />
+        android:progressDrawable="@drawable/seekbar_track"
+        android:thumb="@drawable/seekbar_thumb"
+        android:splitTrack="false" />
 
     <TextView
         android:id="@+id/nearVolLabel"
@@ -227,12 +187,12 @@
     <SeekBar
         android:id="@+id/nearVol"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="40dp"
         android:max="200"
         android:progress="100"
-        android:progressTint="#FFB6FF1A"
-        android:progressBackgroundTint="#FF232327"
-        android:thumbTint="#FFB6FF1A" />
+        android:progressDrawable="@drawable/seekbar_track"
+        android:thumb="@drawable/seekbar_thumb"
+        android:splitTrack="false" />
 
     <CheckBox
         android:id="@+id/filtersChk"
